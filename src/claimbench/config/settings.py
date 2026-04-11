@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="CLAIMBENCH_",
+        extra="ignore",
+    )
+
+    runpod_base_url: str = ""
+    runpod_api_key: str = ""
+    vllm_metrics_url: str = ""
+    model_name: str = "zai-org/GLM-OCR"
+
+    raw_data_root: str = "data/raw/Evaluation-Baseline-Dataset"
+    data_root: str = "data"
+    processed_dataset_path: str = "data/processed/dataset.jsonl"
+
+    render_dpi: int = 200
+    request_timeout_seconds: float = 180.0
+
+    use_vllm_json_guardrail: bool = False
+    temperature: float = 0.0
+    max_tokens: int = 4096
+
+    pod_rate_per_second: float = 0.0
+    storage_proration_usd: float = 0.0
+    pod_gpu_sku: str = ""
+    pod_region: str = ""
+    pod_id: str = ""
+
+    def require_runpod(self) -> None:
+        missing = []
+        if not self.runpod_base_url:
+            missing.append("CLAIMBENCH_RUNPOD_BASE_URL")
+        if not self.runpod_api_key:
+            missing.append("CLAIMBENCH_RUNPOD_API_KEY")
+        if missing:
+            names = ", ".join(missing)
+            raise ValueError(f"Missing required inference setting(s): {names}")
+
+
+def get_settings() -> Settings:
+    return Settings()

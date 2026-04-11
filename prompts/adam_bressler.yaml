@@ -1,0 +1,19 @@
+document_class: "adam_bressler"
+context: |
+  Extract the claim using the following category-specific rules:
+  - vendor: "Always `Adam Bressler`"
+  - facility: "mentioned as short form, make a guess for full form, for instance GCJ means `Gwinnett County Jail`"
+  - invoiceNumber: "Invoice number if present."
+  - taxId: not present here.
+  - patients.firstName: "present in first column of table in format 'LastName, FirstName'"
+  - patients.lastName: "present in first column of table in format 'LastName, FirstName'"
+  - patients.middleName: "Patient's middle name if present."
+  - patients.dob: "present in second column of table as MM/DD/YYYY, extract this in ISO 8601 format"
+  - patients.physician: "not present"
+  - patients.gender: "Patient's gender if present."
+  - patients.hospitalAdmitDate: "not present here"
+  - patients.hospitalReleaseDate: "not present here"
+  - patients.services.dos: "Date of Service column formatted as MM/DD/YYYY, extract this in ISO 8601 format"
+  - patients.services.cptCode: "not present here"
+  - patients.services.modifiers: "not present here"
+  - patients.services.charge: "Total charge amount in cents (e.g. 20000 for $200.00)."

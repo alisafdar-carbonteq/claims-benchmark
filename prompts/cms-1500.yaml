@@ -1,0 +1,19 @@
+document_class: "cms-1500"
+context: |
+  Extract the claim using the following category-specific rules:
+  - vendor: "33. BILLING PROVIDER INFO. The name of the service vendor / billing provider."
+  - facility: "On top of the main form. The name of the county jail that requested the service."
+  - invoiceNumber: "26. PATIENT'S ACCOUNT NO. The unique invoice or account number for the claim."
+  - taxId: "25. FEDERAL TAX I.D. NUMBER"
+  - patients.firstName: "2. PATIENT'S FIRST NAME (Last Name, First Name, Middle Initial)"
+  - patients.lastName: "2. PATIENT'S LAST NAME (Last Name, First Name, Middle Initial)"
+  - patients.middleName: "2. PATIENT'S MIDDLE NAME (Last Name, First Name, Middle Initial). Middle Name or Middle Initial with a dot, what ever is present."
+  - patients.dob: "3. PATIENT'S BIRTH DATE (Based on CMS1500 doc standard, the date would appear as MMDDYY). Output in ISO format, YYYY-MM-DD."
+  - patients.physician: "31. SIGNATURE OF PHYSICIAN. The name of the treating physician."
+  - patients.gender: "3. SEX (Based on the CMS1500 doc standard it is a checkbox field. Valid values are M or F). Should be Extracted as a single char e.g. M, F, U."
+  - patients.hospitalAdmitDate: "24. A. FROM DATE OF SERVICE. The earliest date of service for the patient. (Based on CMS1500 doc standard, the date would appear as MMDDYY). ISO format, YYYY-MM-DD."
+  - patients.hospitalReleaseDate: "24. A. FROM DATE OF SERVICE. The latest date of service for the patient. (Based on CMS1500 doc standard, the date would appear as MMDDYY). ISO format, YYYY-MM-DD."
+  - patients.services.dos: "24. A. FROM DATE OF SERVICE. (Based on CMS1500 doc standard, the date would appear as MMDDYY). The Date of Service. ISO format, YYYY-MM-DD."
+  - patients.services.cptCode: "24. D. PROCEDURES, SERVICES, OR SUPPLIES (Explain Unusual Circumstances) CPT/HCPCS. The Current Procedural Terminology (CPT) code, 5 digits."
+  - patients.services.modifiers: '24. D. PROCEDURES, SERVICES, OR SUPPLIES (Explain Unusual Circumstances) MODIFIER The Procedure modifier that further qualifies the service provided. Modifiers appear in 4 boxes after the CPT/HCPCS code and there can be 4 total modifiers each of them 2 characters long. e.g. "LT" or "25 RT"'
+  - patients.services.charge: "24. F. CHARGES. The amount should be represented (in cents) as a valid integer, no spaces, no commas, no currency symbols, only numeric characters."
