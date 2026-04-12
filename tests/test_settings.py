@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from claimbench.config.settings import Settings
-from claimbench.use_cases.run_benchmark import run_benchmark
+from claimbench.use_cases.run_benchmark import _apply_model_prompt_mode, run_benchmark
 
 
 def test_main_benchmark_requires_vllm_metrics_url(tmp_path) -> None:
@@ -22,3 +22,25 @@ def test_main_benchmark_requires_vllm_metrics_url(tmp_path) -> None:
             run_dir=tmp_path / "run",
             limit=1,
         )
+
+
+def test_qianfan_thinking_mode_appends_think_token_only_for_qianfan() -> None:
+    qianfan_settings = Settings(
+        _env_file=None,
+        model_name="baidu/Qianfan-OCR",
+        qianfan_thinking_mode=True,
+    )
+    glm_settings = Settings(
+        _env_file=None,
+        model_name="zai-org/GLM-OCR",
+        qianfan_thinking_mode=True,
+    )
+    disabled_settings = Settings(
+        _env_file=None,
+        model_name="baidu/Qianfan-OCR",
+        qianfan_thinking_mode=False,
+    )
+
+    assert _apply_model_prompt_mode("extract\n\n", qianfan_settings).endswith("<think>")
+    assert _apply_model_prompt_mode("extract", glm_settings) == "extract"
+    assert _apply_model_prompt_mode("extract", disabled_settings) == "extract"

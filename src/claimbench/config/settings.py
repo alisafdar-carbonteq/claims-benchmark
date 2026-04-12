@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = 180.0
 
     use_vllm_json_guardrail: bool = False
+    qianfan_thinking_mode: bool = False
     temperature: float = 0.0
     max_tokens: int = 4096
 

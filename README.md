@@ -13,15 +13,185 @@ cp .env.example .env
 Set the Runpod values in `.env` before inference:
 
 ```bash
-CLAIMBENCH_RUNPOD_BASE_URL=https://<pod-endpoint>/v1
-CLAIMBENCH_RUNPOD_API_KEY=<api-key>
-CLAIMBENCH_VLLM_METRICS_URL=https://<pod-endpoint>/metrics
+CLAIMBENCH_RUNPOD_BASE_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/v1
+CLAIMBENCH_RUNPOD_API_KEY=<VLLM_API_KEY>
+CLAIMBENCH_VLLM_METRICS_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/metrics
 CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true
 CLAIMBENCH_MAX_TOKENS=4096
 ```
 
 `CLAIMBENCH_VLLM_METRICS_URL` is required for `scripts/run_benchmark.py` because the main benchmark records server-side vLLM latency from `/metrics`.
-`CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true` is recommended for GLM-OCR because the formal Pydantic schema is sent to vLLM as a structured-output constraint instead of being shown to the model in the prompt.
+When enabled, `CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true` sends the formal Pydantic schema to vLLM as a structured-output constraint instead of showing it to the model in the prompt.
+
+## GLM-OCR Runpod/vLLM Setup
+
+Use this when deploying `zai-org/GLM-OCR` on a Runpod pod behind the vLLM OpenAI-compatible API.
+
+Terminal A, inside the current proxied SSH shell:
+
+```bash
+set -euxo pipefail
+
+apt-get update
+apt-get install -y git curl procps lsof
+uv pip install --system -U git+https://github.com/huggingface/transformers.git
+
+pkill -f "vllm serve" || true
+
+MAX_IMAGES=10
+
+nohup vllm serve zai-org/GLM-OCR \
+  --host 0.0.0.0 \
+  --port 9080 \
+  --api-key "${VLLM_API_KEY}" \
+  --limit-mm-per-prompt "{\"image\":${MAX_IMAGES}}" \
+  --generation-config vllm \
+  --enable-request-id-headers \
+  -O2 \
+  > /workspace/glm-ocr-vllm.log 2>&1 &
+
+tail -f /workspace/glm-ocr-vllm.log
+```
+
+For 300 DPI rendered images, the plain image-count limit may not reserve enough multimodal encoder cache. Use explicit image size hints when starting vLLM:
+
+```bash
+MAX_IMAGES=10
+
+nohup vllm serve zai-org/GLM-OCR \
+  --host 0.0.0.0 \
+  --port 9080 \
+  --api-key "${VLLM_API_KEY}" \
+  --limit-mm-per-prompt "{\"image\":{\"count\":${MAX_IMAGES},\"width\":3300,\"height\":3350}}" \
+  --generation-config vllm \
+  --enable-request-id-headers \
+  -O2 \
+  > /workspace/glm-ocr-vllm.log 2>&1 &
+```
+
+Terminal B, on your laptop, configure `.env` for GLM-OCR:
+
+```bash
+cat > .env <<'EOF'
+CLAIMBENCH_RUNPOD_BASE_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/v1
+CLAIMBENCH_RUNPOD_API_KEY=<VLLM_API_KEY>
+CLAIMBENCH_VLLM_METRICS_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/metrics
+CLAIMBENCH_MODEL_NAME=zai-org/GLM-OCR
+CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true
+CLAIMBENCH_QIANFAN_THINKING_MODE=false
+```
+
+Verify the exposed Runpod endpoint from your laptop:
+
+```bash
+curl -sSf -H "Authorization: Bearer <VLLM_API_KEY>" \
+  http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/v1/models
+
+curl -sSf http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/metrics | head -n 20
+```
+
+## Qianfan-OCR Runpod/vLLM Setup
+
+Use this when deploying `baidu/Qianfan-OCR` on a Runpod pod behind the vLLM OpenAI-compatible API. Qianfan-OCR should use `--trust-remote-code`. Do not install extra Transformers packages, the model card documents direct `vllm serve baidu/Qianfan-OCR --trust-remote-code`.
+
+Terminal A, inside the Qianfan pod:
+
+```bash
+set -euxo pipefail
+
+echo "VLLM_API_KEY=$VLLM_API_KEY"
+echo "HF_HOME=$HF_HOME"
+nvidia-smi
+
+apt-get update
+apt-get install -y curl procps lsof git
+
+pkill -f "vllm serve" || true
+
+MAX_IMAGES=10 
+
+nohup vllm serve baidu/Qianfan-OCR \
+  --trust-remote-code \
+  --host 0.0.0.0 \
+  --port 9080 \
+  --api-key "${VLLM_API_KEY}" \
+  --limit-mm-per-prompt "{\"image\":${MAX_IMAGES}}" \
+  --generation-config vllm \
+  --enable-request-id-headers \
+  -O2 \
+  > /workspace/qianfan-ocr-vllm.log 2>&1 &
+
+tail -f /workspace/qianfan-ocr-vllm.log
+```
+
+For 300 DPI rendered images, the plain image-count limit may not reserve enough multimodal encoder cache. Use explicit image size hints when starting vLLM:
+
+```bash
+MAX_IMAGES=10 
+
+nohup vllm serve baidu/Qianfan-OCR \
+  --trust-remote-code \
+  --host 0.0.0.0 \
+  --port 9080 \
+  --api-key "${VLLM_API_KEY}" \
+  --limit-mm-per-prompt "{\"image\":{\"count\":${MAX_IMAGES},\"width\":3300,\"height\":3350}}" \
+  --generation-config vllm \
+  --enable-request-id-headers \
+  -O2 \
+  > /workspace/qianfan-ocr-vllm.log 2>&1 &
+```
+
+The above commands fail to parse the document with sample_id (gds_8dfa4e545887) as it exceeds the required context window of Qianfan-OCR the following commands allows to extend this window and perform complete benchmark over the whole evaluation set.
+
+```bash
+set -euxo pipefail
+
+pkill -f "vllm serve" || true
+sleep 2
+
+export VLLM_ALLOW_LONG_MAX_MODEL_LEN=1
+export CUDA_LAUNCH_BLOCKING=1
+
+MAX_IMAGES=10
+
+nohup vllm serve baidu/Qianfan-OCR \
+  --trust-remote-code \
+  --host 0.0.0.0 \
+  --port 9080 \
+  --api-key "${VLLM_API_KEY}" \
+  --limit-mm-per-prompt "{\"image\":${MAX_IMAGES}}" \
+  --hf-overrides '{"rope_theta":1000000,"rope_scaling":{"rope_type":"yarn","factor":2.0,"original_max_position_embeddings":32768},"max_position_embeddings":65536}' \
+  --max-model-len 65536 \
+  --max-num-seqs 1 \
+  --gpu-memory-utilization 0.95 \
+  --generation-config vllm \
+  --enable-request-id-headers \
+  --enforce-eager \
+  -O0 \
+  > /workspace/qianfan-ocr-vllm.log 2>&1 &
+
+echo $! > /workspace/qianfan-ocr-vllm.pid
+tail -f /workspace/qianfan-ocr-vllm.log
+```
+
+Terminal B, on your laptop, configure `.env` for Qianfan-OCR:
+
+```bash
+cat > .env <<'EOF'
+CLAIMBENCH_RUNPOD_BASE_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/v1
+CLAIMBENCH_RUNPOD_API_KEY=<VLLM_API_KEY>
+CLAIMBENCH_VLLM_METRICS_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/metrics
+EOF
+```
+
+Verify the exposed Runpod endpoint from your laptop:
+
+```bash
+curl -sSf -H "Authorization: Bearer <VLLM_API_KEY>" \
+  http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/v1/models
+
+curl -sSf http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/metrics | head -n 20
+```
 
 Optional cost/provenance fields:
 
@@ -65,13 +235,6 @@ Run one smoke sample first:
 
 ```bash
 uv run python scripts/run_benchmark.py --limit 1
-```
-
-Inspect the newest smoke result:
-
-```bash
-LATEST_RUN=$(ls -1dt data/runs/* | head -n 1)
-uv run python -m json.tool <(tail -n 1 "$LATEST_RUN/predictions.jsonl")
 ```
 
 Run the full benchmark:

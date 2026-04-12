@@ -54,6 +54,8 @@ def run_benchmark(
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens,
             "use_vllm_json_guardrail": settings.use_vllm_json_guardrail,
+            "qianfan_thinking_mode": settings.qianfan_thinking_mode,
+            "qianfan_thinking_active": _qianfan_thinking_active(settings),
             "started_at": started_at.isoformat(),
         },
     )
@@ -65,7 +67,7 @@ def run_benchmark(
 
             sample_id = str(sample["sample_id"])
             category = str(sample["category"])
-            prompt = prompt_builder.build_prompt(category)
+            prompt = _apply_model_prompt_mode(prompt_builder.build_prompt(category), settings)
             image_paths = [Path(path) for path in sample.get("image_paths", [])]
 
             before_metrics = _metrics_snapshot(settings)
@@ -169,6 +171,16 @@ def _metrics_snapshot(settings: Settings) -> dict[str, Any]:
         timeout_seconds=min(settings.request_timeout_seconds, 10.0),
     )
     return parse_metric_snapshot(text)
+
+
+def _apply_model_prompt_mode(prompt: str, settings: Settings) -> str:
+    if _qianfan_thinking_active(settings):
+        return f"{prompt.rstrip()}<think>"
+    return prompt
+
+
+def _qianfan_thinking_active(settings: Settings) -> bool:
+    return settings.qianfan_thinking_mode and "qianfan-ocr" in settings.model_name.lower()
 
 
 def _default_run_dir(data_root: str, started_at: datetime) -> Path:
