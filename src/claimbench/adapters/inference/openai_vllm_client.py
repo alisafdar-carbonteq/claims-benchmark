@@ -63,14 +63,10 @@ class OpenAIVLLMClient:
             "temperature": self.settings.temperature,
             "max_tokens": self.settings.max_tokens,
         }
+        guardrail_payload_mode = "none"
         if self.settings.use_vllm_json_guardrail:
-            payload["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "claim",
-                    "schema": claim_json_schema(),
-                },
-            }
+            _apply_response_format_guardrail(payload)
+            guardrail_payload_mode = "response_format"
 
         headers = {
             "Authorization": f"Bearer {self.settings.runpod_api_key}",
@@ -79,6 +75,11 @@ class OpenAIVLLMClient:
 
         started = time.perf_counter()
         response = self.client.post(self.endpoint, headers=headers, json=payload)
+        if self.settings.use_vllm_json_guardrail and _should_retry_with_structured_outputs(response):
+            payload.pop("response_format", None)
+            _apply_structured_outputs_guardrail(payload)
+            guardrail_payload_mode = "structured_outputs"
+            response = self.client.post(self.endpoint, headers=headers, json=payload)
         elapsed_seconds = time.perf_counter() - started
         response.raise_for_status()
         response_json = response.json()
@@ -97,6 +98,7 @@ class OpenAIVLLMClient:
                 "temperature": self.settings.temperature,
                 "max_tokens": self.settings.max_tokens,
                 "use_vllm_json_guardrail": self.settings.use_vllm_json_guardrail,
+                "guardrail_payload_mode": guardrail_payload_mode,
             },
         )
 
@@ -127,3 +129,37 @@ def _extract_message_text(response_json: dict[str, Any]) -> str:
                 text_parts.append(part["text"])
         return "".join(text_parts)
     return ""
+
+
+def _apply_response_format_guardrail(payload: dict[str, Any]) -> None:
+    payload["response_format"] = {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "claim",
+            "schema": claim_json_schema(),
+            "strict": True,
+        },
+    }
+
+
+def _apply_structured_outputs_guardrail(payload: dict[str, Any]) -> None:
+    payload["structured_outputs"] = {
+        "json": claim_json_schema(),
+    }
+
+
+def _should_retry_with_structured_outputs(response: httpx.Response) -> bool:
+    if response.status_code not in {400, 422}:
+        return False
+    text = response.text.lower()
+    return any(
+        marker in text
+        for marker in (
+            "response_format",
+            "json_schema",
+            "structured output",
+            "structured_outputs",
+            "guided decoding",
+            "strict",
+        )
+    )

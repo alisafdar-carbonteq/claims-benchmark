@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from claimbench.adapters.scoring.aggregates import aggregate_sample_metrics
 from claimbench.adapters.scoring.flatten import flatten_scalar_leaves
 from claimbench.adapters.scoring.normalize import normalize_value
 from claimbench.adapters.scoring.quality import score_prediction
@@ -57,3 +58,37 @@ def test_quality_metric_math() -> None:
     assert metrics.key_recall == 1.0
     assert round(metrics.key_f1, 4) == 0.8571
     assert metrics.value_similarity_score == 1.0
+
+
+def test_aggregation_reports_category_and_overall_macro() -> None:
+    result = aggregate_sample_metrics(
+        [
+            {
+                "category": "a",
+                "tp": 2,
+                "fp": 0,
+                "fn": 1,
+                "key_precision": 1.0,
+                "key_recall": 0.5,
+                "key_f1": 0.6667,
+                "value_similarity_score": 1.0,
+            },
+            {
+                "category": "b",
+                "tp": 1,
+                "fp": 1,
+                "fn": 0,
+                "key_precision": 0.5,
+                "key_recall": 1.0,
+                "key_f1": 0.6667,
+                "value_similarity_score": 0.0,
+            },
+        ]
+    )
+
+    assert len(result.category_rows) == 2
+    assert result.global_metrics["doc_count"] == 2
+    assert result.global_metrics["category_count"] == 2
+    assert result.global_metrics["overall_macro"]["key_precision"] == 0.75
+    assert result.global_metrics["overall_macro"]["value_similarity_score"] == 0.5
+    assert set(result.global_metrics) == {"doc_count", "category_count", "overall_macro"}

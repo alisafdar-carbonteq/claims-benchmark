@@ -1,16 +1,20 @@
 template: |
   You are an expert medical claim parser.
-  Your task is to extract information from the provided document according to the schema.
+  Your task is to extract information from the provided document according to the required output format.
 
-  Here is the schema description for {document_class}:
+  Here is the extraction guidance for {document_class}:
   {context}
 
   Rules:
   - Extract only these fields.
-  - Output strict JSON only.
+  - Return exactly one extracted claim JSON object.
+  - Do not return the JSON Schema.
+  - Do not wrap the output in markdown fences.
+  - Do not include ```json.
   - Use null when a scalar value is missing.
   - Use empty arrays when list fields are missing.
-  - Do not infer values that are not visible in the document.
+  - Use fixed category values and explicit mappings only when they are stated in the category-specific rules.
+  - Do not infer any other values that are not visible in the document.
   - Dates in the document may be formatted as MM/DD/YYYY, MM-DD-YYYY, MMDDYY, or MMDDCCYY.
   - Convert all dates in the response to ISO 8601 date format: YYYY-MM-DD.
   - Charges must be integer US cents with no spaces, commas, decimal points, or currency symbols.

@@ -16,17 +16,24 @@ Set the Runpod values in `.env` before inference:
 CLAIMBENCH_RUNPOD_BASE_URL=https://<pod-endpoint>/v1
 CLAIMBENCH_RUNPOD_API_KEY=<api-key>
 CLAIMBENCH_VLLM_METRICS_URL=https://<pod-endpoint>/metrics
+CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true
+CLAIMBENCH_MAX_TOKENS=4096
 ```
+
+`CLAIMBENCH_VLLM_METRICS_URL` is required for `scripts/run_benchmark.py` because the main benchmark records server-side vLLM latency from `/metrics`.
+`CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true` is recommended for GLM-OCR because the formal Pydantic schema is sent to vLLM as a structured-output constraint instead of being shown to the model in the prompt.
 
 Optional cost/provenance fields:
 
 ```bash
-CLAIMBENCH_POD_RATE_PER_SECOND=0
+CLAIMBENCH_POD_RATE_PER_SECOND=0.0004166666666666667
 CLAIMBENCH_STORAGE_PRORATION_USD=0
 CLAIMBENCH_POD_GPU_SKU=
 CLAIMBENCH_POD_REGION=
 CLAIMBENCH_POD_ID=
 ```
+
+For example, a `$1.50/hour` pod rate is `1.50 / 3600 = 0.0004166666666666667` dollars per second.
 
 ## Verify
 
@@ -58,6 +65,13 @@ Run one smoke sample first:
 
 ```bash
 uv run python scripts/run_benchmark.py --limit 1
+```
+
+Inspect the newest smoke result:
+
+```bash
+LATEST_RUN=$(ls -1dt data/runs/* | head -n 1)
+uv run python -m json.tool <(tail -n 1 "$LATEST_RUN/predictions.jsonl")
 ```
 
 Run the full benchmark:

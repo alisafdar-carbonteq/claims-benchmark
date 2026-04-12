@@ -33,6 +33,7 @@ def run_benchmark(
     limit: int | None = None,
 ) -> Path:
     settings.require_runpod()
+    settings.require_vllm_metrics()
     started_at = datetime.now(timezone.utc)
     output_dir = Path(run_dir or _default_run_dir(settings.data_root, started_at))
     output_dir.mkdir(parents=True, exist_ok=True)

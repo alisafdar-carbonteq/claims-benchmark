@@ -34,13 +34,20 @@ class Settings(BaseSettings):
 
     def require_runpod(self) -> None:
         missing = []
-        if not self.runpod_base_url:
+        if not self.runpod_base_url.strip():
             missing.append("CLAIMBENCH_RUNPOD_BASE_URL")
-        if not self.runpod_api_key:
+        if not self.runpod_api_key.strip():
             missing.append("CLAIMBENCH_RUNPOD_API_KEY")
         if missing:
             names = ", ".join(missing)
             raise ValueError(f"Missing required inference setting(s): {names}")
+
+    def require_vllm_metrics(self) -> None:
+        if not self.vllm_metrics_url.strip():
+            raise ValueError(
+                "Missing required benchmark setting: CLAIMBENCH_VLLM_METRICS_URL. "
+                "The main benchmark requires vLLM /metrics for server-side latency attribution."
+            )
 
 
 def get_settings() -> Settings:

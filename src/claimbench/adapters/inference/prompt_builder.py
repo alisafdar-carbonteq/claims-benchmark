@@ -7,7 +7,34 @@ from typing import Any
 import yaml
 
 from claimbench.config.categories import SLUG_TO_PROMPT_FILE
-from claimbench.schemas.claim import claim_json_schema
+
+
+CLAIM_OUTPUT_TEMPLATE = {
+    "vendor": None,
+    "facility": None,
+    "invoiceNumber": None,
+    "taxId": None,
+    "patients": [
+        {
+            "firstName": None,
+            "lastName": None,
+            "middleName": None,
+            "hospitalAdmitDate": None,
+            "hospitalReleaseDate": None,
+            "dob": None,
+            "physician": None,
+            "gender": None,
+            "services": [
+                {
+                    "dos": None,
+                    "cptCode": None,
+                    "modifiers": [],
+                    "charge": 0,
+                }
+            ],
+        }
+    ],
+}
 
 
 class PromptBuilder:
@@ -34,11 +61,21 @@ class PromptBuilder:
             raise ValueError(f"{category_file} must contain a non-empty `context`")
 
         prompt = template.format(document_class=document_class, context=context)
-        schema_json = json.dumps(claim_json_schema(), separators=(",", ":"), ensure_ascii=False)
+        template_json = json.dumps(CLAIM_OUTPUT_TEMPLATE, indent=2, ensure_ascii=False)
         return (
             f"{prompt.rstrip()}\n\n"
-            "Return a JSON object that conforms to this JSON Schema:\n"
-            f"{schema_json}\n"
+            "Please output the extracted information in exactly this JSON object shape:\n"
+            f"{template_json}\n\n"
+            "Output rules:\n"
+            "- Return only one extracted claim JSON object.\n"
+            "- Do not return the JSON Schema.\n"
+            "- Do not wrap the output in markdown fences.\n"
+            "- Do not include ```json.\n"
+            "- Replace every placeholder value with an extracted value or null.\n"
+            "- Use null for missing scalar fields that are nullable in the output shape.\n"
+            "- Use empty arrays for missing list fields.\n"
+            "- If there are no patients, return an empty patients array.\n"
+            "- If a patient has no visible services, return an empty services array.\n"
         )
 
     @staticmethod
