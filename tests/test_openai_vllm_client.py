@@ -37,7 +37,10 @@ def test_vllm_guardrail_uses_strict_response_format(monkeypatch, tmp_path: Path)
         [
             fake_response(
                 200,
-                json={"choices": [{"message": {"content": '{"patients": []}'}}], "usage": {}},
+                json={
+                    "choices": [{"message": {"content": '{"patients": []}'}, "finish_reason": "stop"}],
+                    "usage": {},
+                },
             )
         ]
     )
@@ -57,6 +60,7 @@ def test_vllm_guardrail_uses_strict_response_format(monkeypatch, tmp_path: Path)
 
     payload = fake_client.requests[0]["json"]
     assert response.metadata["guardrail_payload_mode"] == "response_format"
+    assert response.metadata["finish_reason"] == "stop"
     assert payload["response_format"]["type"] == "json_schema"
     assert payload["response_format"]["json_schema"]["name"] == "claim"
     assert payload["response_format"]["json_schema"]["strict"] is True

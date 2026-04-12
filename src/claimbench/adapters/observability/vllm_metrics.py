@@ -72,14 +72,12 @@ def diff_single_request(
 ) -> dict[str, Any]:
     inferred: dict[str, Any] = {}
     ambiguous = False
-    count_deltas: dict[str, float] = {}
 
     for metric_name, output_field in VLLM_METRIC_TO_OUTPUT_FIELD.items():
         before_total = before.get(metric_name, HistogramTotals())
         after_total = after.get(metric_name, HistogramTotals())
         delta_count = after_total.count - before_total.count
         delta_sum = after_total.total_sum - before_total.total_sum
-        count_deltas[metric_name] = delta_count
 
         if delta_count == 1:
             inferred[output_field] = delta_sum
@@ -90,7 +88,6 @@ def diff_single_request(
             inferred[output_field] = None
 
     inferred["server_metrics_ambiguous"] = ambiguous
-    inferred["server_metric_count_deltas"] = count_deltas
     return inferred
 
 

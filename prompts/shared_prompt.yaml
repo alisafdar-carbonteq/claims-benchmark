@@ -7,13 +7,7 @@ template: |
 
   Rules:
   - Extract only these fields.
-  - Return exactly one extracted claim JSON object.
-  - Do not return the JSON Schema.
-  - Do not wrap the output in markdown fences.
-  - Do not include ```json.
   - Use null when a scalar value is missing.
-  - Use empty arrays when list fields are missing.
-  - Use fixed category values and explicit mappings only when they are stated in the category-specific rules.
   - Do not infer any other values that are not visible in the document.
   - Dates in the document may be formatted as MM/DD/YYYY, MM-DD-YYYY, MMDDYY, or MMDDCCYY.
   - Convert all dates in the response to ISO 8601 date format: YYYY-MM-DD.

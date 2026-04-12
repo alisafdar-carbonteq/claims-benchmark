@@ -42,6 +42,7 @@ def run_benchmark(
     prompt_builder = PromptBuilder()
     sample_metrics: list[dict[str, Any]] = []
     latency_records: list[dict[str, Any]] = []
+    parsed_prediction_rows: list[dict[str, Any]] = []
     total_output_tokens = 0
 
     _write_json(
@@ -101,6 +102,18 @@ def run_benchmark(
             }
             append_jsonl(output_dir / "predictions.jsonl", prediction_row)
 
+            parsed_prediction_rows.append(
+                {
+                    "sample_id": sample_id,
+                    "pdfClaimId": sample.get("pdfClaimId"),
+                    "category": category,
+                    "json_valid": parsed.json_valid,
+                    "schema_valid": parsed.schema_valid,
+                    "prediction": parsed.parsed_json,
+                    "validation_errors": parsed.validation_errors,
+                }
+            )
+
             metric_row = {
                 "sample_id": sample_id,
                 "pdfClaimId": sample.get("pdfClaimId"),
@@ -119,6 +132,13 @@ def run_benchmark(
     aggregation = aggregate_sample_metrics(sample_metrics)
     pd.DataFrame(aggregation.category_rows).to_csv(output_dir / "category_metrics.csv", index=False)
     _write_json(output_dir / "global_metrics.json", aggregation.global_metrics)
+    _write_json(
+        output_dir / "parsed_predictions.json",
+        {
+            "doc_count": len(parsed_prediction_rows),
+            "predictions": parsed_prediction_rows,
+        },
+    )
 
     latency_summary = summarize_latency(latency_records)
     _write_json(output_dir / "latency_metrics.json", latency_summary)

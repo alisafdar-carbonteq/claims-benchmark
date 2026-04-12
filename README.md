@@ -80,7 +80,20 @@ Run the full benchmark:
 uv run python scripts/run_benchmark.py
 ```
 
-The benchmark runs sequentially, sends rendered pages plus the category prompt to the model, stores raw predictions, validates JSON/schema output, computes quality metrics, diffs vLLM `/metrics` histograms for per-request latency, computes cost metrics, and saves plots under `data/runs/<run_id>/`.
+The benchmark runs sequentially, sends rendered pages plus the category prompt to the model, stores raw predictions, writes readable parsed predictions, validates JSON/schema output, computes quality metrics, diffs vLLM `/metrics` histograms for per-request latency, computes cost metrics, and saves plots under `data/runs/<run_id>/plots`.
+
+Prediction artifacts:
+
+- `predictions.jsonl` keeps raw model text and request/debug metadata for auditability.
+- `parsed_predictions.json` keeps the normalized parsed claim, validity flags, and validation errors in pretty printed JSON for easier manual review.
+
+Current plots:
+
+- `key_f1_by_category.png`
+- `value_similarity_by_category.png`
+- `global_quality_metrics.png`
+- `latency_p90_p95.png`
+- `cost_summary.png`
 
 ## Recompute Metrics
 

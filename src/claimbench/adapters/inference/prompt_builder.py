@@ -72,10 +72,6 @@ class PromptBuilder:
             "- Do not wrap the output in markdown fences.\n"
             "- Do not include ```json.\n"
             "- Replace every placeholder value with an extracted value or null.\n"
-            "- Use null for missing scalar fields that are nullable in the output shape.\n"
-            "- Use empty arrays for missing list fields.\n"
-            "- If there are no patients, return an empty patients array.\n"
-            "- If a patient has no visible services, return an empty services array.\n"
         )
 
     @staticmethod

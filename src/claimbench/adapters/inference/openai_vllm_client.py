@@ -99,6 +99,7 @@ class OpenAIVLLMClient:
                 "max_tokens": self.settings.max_tokens,
                 "use_vllm_json_guardrail": self.settings.use_vllm_json_guardrail,
                 "guardrail_payload_mode": guardrail_payload_mode,
+                "finish_reason": _extract_finish_reason(response_json),
             },
         )
 
@@ -129,6 +130,17 @@ def _extract_message_text(response_json: dict[str, Any]) -> str:
                 text_parts.append(part["text"])
         return "".join(text_parts)
     return ""
+
+
+def _extract_finish_reason(response_json: dict[str, Any]) -> str | None:
+    choices = response_json.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return None
+    first_choice = choices[0]
+    if not isinstance(first_choice, dict):
+        return None
+    finish_reason = first_choice.get("finish_reason")
+    return finish_reason if isinstance(finish_reason, str) else None
 
 
 def _apply_response_format_guardrail(payload: dict[str, Any]) -> None:
