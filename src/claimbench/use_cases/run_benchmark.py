@@ -8,21 +8,38 @@ import orjson
 import pandas as pd
 
 from claimbench.adapters.dataset.jsonl_repository import JsonlDatasetRepository
+from claimbench.adapters.inference.gemini_client import GeminiClient
 from claimbench.adapters.inference.openai_vllm_client import OpenAIVLLMClient
 from claimbench.adapters.inference.prompt_builder import PromptBuilder
 from claimbench.adapters.inference.response_parser import parse_model_response
-from claimbench.adapters.observability.cost import CostInputs, compute_cost_metrics
+from claimbench.adapters.observability.cost import (
+    CostInputs,
+    GeminiCostInputs,
+    compute_cost_metrics,
+    compute_gemini_cost_metrics,
+)
 from claimbench.adapters.observability.vllm_metrics import (
     diff_single_request,
     fetch_metrics_text,
     parse_metric_snapshot,
-    summarize_latency,
+    summarize_client_latency,
+    summarize_server_latency,
 )
 from claimbench.adapters.scoring.aggregates import aggregate_sample_metrics
 from claimbench.adapters.scoring.quality import score_prediction
 from claimbench.config.settings import Settings
 from claimbench.use_cases.generate_plots import generate_plots
 from claimbench.utils.jsonl import append_jsonl
+
+
+OPENAI_VLLM_BACKEND = "openai_vllm"
+GOOGLE_GEMINI_BACKEND = "google_gemini"
+TOKEN_TOTAL_FIELDS = (
+    "prompt_tokens",
+    "completion_tokens",
+    "billable_output_tokens",
+    "thinking_tokens",
+)
 
 
 def run_benchmark(
@@ -32,8 +49,8 @@ def run_benchmark(
     run_dir: Path | str | None = None,
     limit: int | None = None,
 ) -> Path:
-    settings.require_runpod()
-    settings.require_vllm_metrics()
+    backend = _normalized_backend(settings)
+    _require_backend_settings(settings, backend)
     started_at = datetime.now(timezone.utc)
     output_dir = Path(run_dir or _default_run_dir(settings.data_root, started_at))
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -41,9 +58,10 @@ def run_benchmark(
     dataset = JsonlDatasetRepository(dataset_path or settings.processed_dataset_path)
     prompt_builder = PromptBuilder()
     sample_metrics: list[dict[str, Any]] = []
-    latency_records: list[dict[str, Any]] = []
+    server_latency_records: list[dict[str, Any]] = []
+    client_latency_records: list[dict[str, Any]] = []
     parsed_prediction_rows: list[dict[str, Any]] = []
-    total_output_tokens = 0
+    token_totals = {field: 0 for field in TOKEN_TOTAL_FIELDS}
 
     _write_json(
         output_dir / "run_config.json",
@@ -51,16 +69,20 @@ def run_benchmark(
             "model_name": settings.model_name,
             "dataset_path": str(dataset.dataset_path),
             "run_dir": str(output_dir),
+            "inference_backend": backend,
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens,
             "use_vllm_json_guardrail": settings.use_vllm_json_guardrail,
             "qianfan_thinking_mode": settings.qianfan_thinking_mode,
             "qianfan_thinking_active": _qianfan_thinking_active(settings),
+            "gemini_thinking_level": settings.gemini_thinking_level,
+            "gemini_media_resolution": settings.gemini_media_resolution,
+            "gemini_use_pdf_input": settings.gemini_use_pdf_input,
             "started_at": started_at.isoformat(),
         },
     )
 
-    with OpenAIVLLMClient(settings) as client:
+    with _model_client(settings, backend) as client:
         for index, sample in enumerate(dataset.iter_samples(), start=1):
             if limit is not None and index > limit:
                 break
@@ -70,23 +92,29 @@ def run_benchmark(
             prompt = _apply_model_prompt_mode(prompt_builder.build_prompt(category), settings)
             image_paths = [Path(path) for path in sample.get("image_paths", [])]
 
-            before_metrics = _metrics_snapshot(settings)
+            before_metrics = _metrics_snapshot(settings) if backend == OPENAI_VLLM_BACKEND else {}
             model_response = client.complete(
                 prompt=prompt,
                 image_paths=image_paths,
                 request_id=sample_id,
             )
-            after_metrics = _metrics_snapshot(settings)
-            server_metrics = diff_single_request(before_metrics, after_metrics)
-            latency_records.append(server_metrics)
+            if backend == OPENAI_VLLM_BACKEND:
+                after_metrics = _metrics_snapshot(settings)
+                server_metrics = diff_single_request(before_metrics, after_metrics)
+            else:
+                server_metrics = _empty_server_metrics()
+            server_latency_records.append(server_metrics)
+            client_metrics = _client_latency_metrics(model_response.metadata)
+            client_latency_records.append(client_metrics)
 
             parsed = parse_model_response(model_response.raw_text)
             quality = score_prediction(
                 prediction=parsed.parsed_json if parsed.schema_valid else None,
                 ground_truth=sample["ground_truth"],
             )
-            completion_tokens = int(model_response.usage.get("completion_tokens") or 0)
-            total_output_tokens += completion_tokens
+            token_counts = _usage_token_counts(model_response.usage)
+            for field in TOKEN_TOTAL_FIELDS:
+                token_totals[field] += token_counts[field]
 
             prediction_row = {
                 "sample_id": sample_id,
@@ -122,10 +150,10 @@ def run_benchmark(
                 "category": category,
                 "json_valid": parsed.json_valid,
                 "schema_valid": parsed.schema_valid,
-                "completion_tokens": completion_tokens,
+                **token_counts,
                 **quality.to_dict(),
                 **server_metrics,
-                "client_e2e_latency_s": model_response.metadata["client_e2e_latency_s"],
+                **client_metrics,
             }
             append_jsonl(output_dir / "sample_metrics.jsonl", metric_row)
             sample_metrics.append(metric_row)
@@ -142,27 +170,133 @@ def run_benchmark(
         },
     )
 
-    latency_summary = summarize_latency(latency_records)
+    latency_summary = _latency_summary(backend, server_latency_records, client_latency_records)
     _write_json(output_dir / "latency_metrics.json", latency_summary)
 
-    cost_metrics = compute_cost_metrics(
-        CostInputs(
-            pod_compute_seconds=(ended_at - started_at).total_seconds(),
-            pod_rate_per_second=settings.pod_rate_per_second,
-            storage_proration_usd=settings.storage_proration_usd,
-            total_docs=len(sample_metrics),
-            total_output_tokens=total_output_tokens,
-            model_name=settings.model_name,
-            pod_gpu_sku=settings.pod_gpu_sku,
-            pod_region=settings.pod_region,
-            pod_id=settings.pod_id,
-            started_at=started_at,
-            ended_at=ended_at,
+    if backend == GOOGLE_GEMINI_BACKEND:
+        cost_metrics = compute_gemini_cost_metrics(
+            GeminiCostInputs(
+                total_docs=len(sample_metrics),
+                total_input_tokens=token_totals["prompt_tokens"],
+                total_visible_output_tokens=token_totals["completion_tokens"],
+                total_billable_output_tokens=token_totals["billable_output_tokens"],
+                total_thinking_tokens=token_totals["thinking_tokens"],
+                input_token_rate_per_1m=settings.gemini_input_token_rate_per_1m,
+                output_token_rate_per_1m=settings.gemini_output_token_rate_per_1m,
+                model_name=settings.model_name,
+                thinking_level=settings.gemini_thinking_level,
+                media_resolution=settings.gemini_media_resolution,
+                started_at=started_at,
+                ended_at=ended_at,
+            )
         )
-    )
+    else:
+        cost_metrics = compute_cost_metrics(
+            CostInputs(
+                pod_compute_seconds=(ended_at - started_at).total_seconds(),
+                pod_rate_per_second=settings.pod_rate_per_second,
+                storage_proration_usd=settings.storage_proration_usd,
+                total_docs=len(sample_metrics),
+                total_output_tokens=token_totals["completion_tokens"],
+                model_name=settings.model_name,
+                pod_gpu_sku=settings.pod_gpu_sku,
+                pod_region=settings.pod_region,
+                pod_id=settings.pod_id,
+                started_at=started_at,
+                ended_at=ended_at,
+            )
+        )
     _write_json(output_dir / "cost_metrics.json", cost_metrics)
     generate_plots(output_dir)
     return output_dir
+
+
+def _normalized_backend(settings: Settings) -> str:
+    return settings.inference_backend.strip().lower() or OPENAI_VLLM_BACKEND
+
+
+def _require_backend_settings(settings: Settings, backend: str) -> None:
+    if backend == OPENAI_VLLM_BACKEND:
+        settings.require_runpod()
+        settings.require_vllm_metrics()
+        return
+    if backend == GOOGLE_GEMINI_BACKEND:
+        if settings.gemini_use_pdf_input:
+            raise ValueError(
+                "CLAIMBENCH_GEMINI_USE_PDF_INPUT=true is not implemented in the shared "
+                "benchmark path yet. Use false to keep Gemini comparable with GLM/Qianfan "
+                "rendered-image inputs."
+            )
+        settings.require_gemini()
+        return
+    raise ValueError(
+        "Unsupported CLAIMBENCH_INFERENCE_BACKEND "
+        f"{settings.inference_backend!r}. Expected `{OPENAI_VLLM_BACKEND}` or "
+        f"`{GOOGLE_GEMINI_BACKEND}`."
+    )
+
+
+def _model_client(settings: Settings, backend: str) -> OpenAIVLLMClient | GeminiClient:
+    if backend == GOOGLE_GEMINI_BACKEND:
+        return GeminiClient(settings)
+    return OpenAIVLLMClient(settings)
+
+
+def _empty_server_metrics() -> dict[str, Any]:
+    return {
+        "server_e2e_latency_s": None,
+        "server_ttft_s": None,
+        "server_queue_s": None,
+        "server_prefill_s": None,
+        "server_decode_s": None,
+        "server_time_per_output_token_s": None,
+        "server_metrics_ambiguous": False,
+    }
+
+
+def _client_latency_metrics(metadata: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "client_e2e_latency_s": metadata.get("client_e2e_latency_s"),
+        "client_ttft_s": metadata.get("client_ttft_s"),
+        "client_decode_s": metadata.get("client_decode_s"),
+        "client_output_tokens_per_second": metadata.get("client_output_tokens_per_second"),
+    }
+
+
+def _latency_summary(
+    backend: str,
+    server_records: list[dict[str, Any]],
+    client_records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    client_summary = summarize_client_latency(client_records)
+    if backend == GOOGLE_GEMINI_BACKEND:
+        return {
+            "latency_mode": "google_generative_ai_client_streaming",
+            **client_summary,
+        }
+    return {
+        "latency_mode": "openai_vllm_server_metrics",
+        **summarize_server_latency(server_records),
+        **client_summary,
+    }
+
+
+def _usage_token_counts(usage: dict[str, Any]) -> dict[str, int]:
+    completion_tokens = _int_usage(usage, "completion_tokens")
+    billable_output_tokens = _int_usage(usage, "billable_output_tokens") or completion_tokens
+    return {
+        "prompt_tokens": _int_usage(usage, "prompt_tokens"),
+        "completion_tokens": completion_tokens,
+        "billable_output_tokens": billable_output_tokens,
+        "thinking_tokens": _int_usage(usage, "thoughts_tokens"),
+    }
+
+
+def _int_usage(usage: dict[str, Any], key: str) -> int:
+    try:
+        return int(usage.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _metrics_snapshot(settings: Settings) -> dict[str, Any]:

@@ -6,7 +6,7 @@ import orjson
 import typer
 from rich.console import Console
 
-from claimbench.adapters.observability.vllm_metrics import summarize_latency
+from claimbench.adapters.observability.vllm_metrics import summarize_server_latency
 from claimbench.utils.jsonl import read_jsonl
 
 
@@ -20,7 +20,7 @@ def main(
     output_path: Path = typer.Argument(..., help="Output latency_metrics.json path."),
 ) -> None:
     records = list(read_jsonl(sample_metrics_path))
-    summary = summarize_latency(records)
+    summary = summarize_server_latency(records)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_bytes(orjson.dumps(summary, option=orjson.OPT_INDENT_2))
     console.print(f"Wrote latency summary to {output_path}")

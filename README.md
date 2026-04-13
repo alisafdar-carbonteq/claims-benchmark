@@ -1,6 +1,6 @@
 # ClaimBench
 
-Local benchmark runner for medical claim extraction models served remotely through a Runpod/vLLM OpenAI-compatible endpoint.
+Local benchmark runner for medical claim extraction models served through Runpod/vLLM or Google Gemini API backends.
 
 ## Setup
 
@@ -77,8 +77,10 @@ CLAIMBENCH_RUNPOD_BASE_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/v1
 CLAIMBENCH_RUNPOD_API_KEY=<VLLM_API_KEY>
 CLAIMBENCH_VLLM_METRICS_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/metrics
 CLAIMBENCH_MODEL_NAME=zai-org/GLM-OCR
+CLAIMBENCH_INFERENCE_BACKEND=openai_vllm
 CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true
 CLAIMBENCH_QIANFAN_THINKING_MODE=false
+EOF
 ```
 
 Verify the exposed Runpod endpoint from your laptop:
@@ -181,6 +183,10 @@ cat > .env <<'EOF'
 CLAIMBENCH_RUNPOD_BASE_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/v1
 CLAIMBENCH_RUNPOD_API_KEY=<VLLM_API_KEY>
 CLAIMBENCH_VLLM_METRICS_URL=http://<PUBLIC_IP>:<EXTERNAL_TCP_PORT_FOR_9080>/metrics
+CLAIMBENCH_MODEL_NAME=baidu/Qianfan-OCR
+CLAIMBENCH_INFERENCE_BACKEND=openai_vllm
+CLAIMBENCH_USE_VLLM_JSON_GUARDRAIL=true
+CLAIMBENCH_QIANFAN_THINKING_MODE=true
 EOF
 ```
 
@@ -204,6 +210,27 @@ CLAIMBENCH_POD_ID=
 ```
 
 For example, a `$1.50/hour` pod rate is `1.50 / 3600 = 0.0004166666666666667` dollars per second.
+
+## Gemini 3 Flash Google AI Setup
+
+Use this backend when running `gemini-3-flash-preview` through the Gemini Developer API / Google Generative AI API with Gemini native structured JSON output and medium thinking. Quality metrics use the same ClaimBench parser and scorer as GLM-OCR and Qianfan-OCR. Latency is client-side streaming latency because Gemini does not expose server histograms.
+
+Configure `.env`:
+
+```bash
+cat > .env <<'EOF'
+CLAIMBENCH_INFERENCE_BACKEND=google_gemini
+CLAIMBENCH_MODEL_NAME=gemini-3-flash-preview
+
+GOOGLE_GENERATIVE_AI_API_KEY=<YOUR_GOOGLE_AI_STUDIO_API_KEY>
+
+CLAIMBENCH_GEMINI_THINKING_LEVEL=medium
+CLAIMBENCH_GEMINI_MEDIA_RESOLUTION=medium
+CLAIMBENCH_GEMINI_USE_PDF_INPUT=false
+CLAIMBENCH_GEMINI_INPUT_TOKEN_RATE_PER_1M=0.50
+CLAIMBENCH_GEMINI_OUTPUT_TOKEN_RATE_PER_1M=3.00
+EOF
+```
 
 ## Verify
 
@@ -243,7 +270,9 @@ Run the full benchmark:
 uv run python scripts/run_benchmark.py
 ```
 
-The benchmark runs sequentially, sends rendered pages plus the category prompt to the model, stores raw predictions, writes readable parsed predictions, validates JSON/schema output, computes quality metrics, diffs vLLM `/metrics` histograms for per-request latency, computes cost metrics, and saves plots under `data/runs/<run_id>/plots`.
+The benchmark runs sequentially, sends rendered pages plus the category prompt to the configured backend, stores raw predictions, writes readable parsed predictions, validates JSON/schema output, computes quality metrics, computes backend-appropriate latency and cost metrics, and saves plots under `data/runs/<run_id>/plots`.
+
+For `openai_vllm`, latency includes inferred vLLM server metrics from `/metrics` plus client E2E latency. For `google_gemini`, latency includes streaming client TTFT, client E2E latency, client decode time, and client output tokens per second.
 
 Prediction artifacts:
 
@@ -257,6 +286,12 @@ Current plots:
 - `global_quality_metrics.png`
 - `latency_p90_p95.png`
 - `cost_summary.png`
+
+## Generate Comparison Plots
+
+```bash
+uv run python scripts/generate_comparison_plots.py --overwrite
+```
 
 ## Recompute Metrics
 

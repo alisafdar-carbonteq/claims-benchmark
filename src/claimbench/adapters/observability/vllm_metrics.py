@@ -16,6 +16,12 @@ VLLM_METRIC_TO_OUTPUT_FIELD = {
     "vllm:request_decode_time_seconds": "server_decode_s",
     "vllm:request_time_per_output_token_seconds": "server_time_per_output_token_s",
 }
+CLIENT_LATENCY_FIELDS = (
+    "client_e2e_latency_s",
+    "client_ttft_s",
+    "client_decode_s",
+    "client_output_tokens_per_second",
+)
 
 _METRIC_RE = re.compile(r"^(?P<name>[A-Za-z_:][A-Za-z0-9_:]*)(?:\{[^}]*\})?\s+(?P<value>[-+0-9.eE]+)$")
 
@@ -91,13 +97,25 @@ def diff_single_request(
     return inferred
 
 
-def summarize_latency(records: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize_server_latency(records: list[dict[str, Any]]) -> dict[str, Any]:
     summaries: dict[str, Any] = {}
     for field in VLLM_METRIC_TO_OUTPUT_FIELD.values():
         values = [
             float(record[field])
             for record in records
             if record.get(field) is not None and not record.get("server_metrics_ambiguous", False)
+        ]
+        summaries[field] = _summarize_values(values)
+    return summaries
+
+
+def summarize_client_latency(records: list[dict[str, Any]]) -> dict[str, Any]:
+    summaries: dict[str, Any] = {}
+    for field in CLIENT_LATENCY_FIELDS:
+        values = [
+            float(record[field])
+            for record in records
+            if record.get(field) is not None
         ]
         summaries[field] = _summarize_values(values)
     return summaries

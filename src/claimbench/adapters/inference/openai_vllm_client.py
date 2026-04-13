@@ -3,23 +3,14 @@ from __future__ import annotations
 import base64
 import time
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from claimbench.adapters.inference.types import ModelClientResponse
 from claimbench.config.settings import Settings
 from claimbench.schemas.claim import claim_json_schema
-
-
-@dataclass(frozen=True)
-class ModelClientResponse:
-    request_id: str
-    raw_text: str
-    response_json: dict[str, Any]
-    usage: dict[str, Any]
-    metadata: dict[str, Any]
 
 
 class OpenAIVLLMClient:

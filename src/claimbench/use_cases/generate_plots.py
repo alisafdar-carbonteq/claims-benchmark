@@ -19,16 +19,22 @@ GLOBAL_QUALITY_FIELDS = (
     ("key_f1", "Key F1"),
     ("value_similarity_score", "Value similarity"),
 )
-LATENCY_PLOT_FIELDS = (
-    ("server_e2e_latency_s", "E2E"),
-    ("server_ttft_s", "TTFT"),
-    ("server_prefill_s", "Prefill"),
-    ("server_decode_s", "Decode"),
+CLIENT_LATENCY_PLOT_FIELDS = (
+    ("client_e2e_latency_s", "Client E2E"),
+    ("client_ttft_s", "Client TTFT"),
+    ("client_decode_s", "Client Decode"),
+)
+SERVER_LATENCY_PLOT_FIELDS = (
+    ("server_e2e_latency_s", "Server E2E"),
+    ("server_ttft_s", "Server TTFT"),
+    ("server_prefill_s", "Server Prefill"),
+    ("server_decode_s", "Server Decode"),
 )
 COST_FIELDS = (
     ("benchmark_run_cost_usd", "Run cost"),
     ("cost_per_doc", "Cost / doc"),
     ("cost_per_1k_output_tokens", "Cost / 1k output tokens"),
+    ("cost_per_1k_billable_output_tokens", "Cost / 1k billable output tokens"),
 )
 
 
@@ -116,11 +122,43 @@ def _global_quality_plot(global_metrics: dict[str, Any], output_path: Path) -> P
 
 
 def _latency_plot(latency_metrics: dict[str, Any], output_path: Path) -> Path:
+    latency_mode = latency_metrics.get("latency_mode")
+    fields = (
+        CLIENT_LATENCY_PLOT_FIELDS
+        if latency_mode == "google_generative_ai_client_streaming"
+        else SERVER_LATENCY_PLOT_FIELDS
+    )
+    labels, p50_values, p90_values, p95_values = _latency_values(latency_metrics, fields)
+    if not labels and fields == SERVER_LATENCY_PLOT_FIELDS:
+        fields = CLIENT_LATENCY_PLOT_FIELDS
+        labels, p50_values, p90_values, p95_values = _latency_values(latency_metrics, fields)
+
+    figure, axis = plt.subplots(figsize=(10, 5))
+    x_positions = list(range(len(labels)))
+    axis.bar([x - 0.25 for x in x_positions], p50_values, width=0.25, label="p50")
+    axis.bar(x_positions, p90_values, width=0.25, label="p90")
+    axis.bar([x + 0.25 for x in x_positions], p95_values, width=0.25, label="p95")
+    axis.set_xticks(x_positions)
+    axis.set_xticklabels(labels, rotation=35, ha="right")
+    axis.set_ylabel("seconds")
+    title = "Client Latency" if fields == CLIENT_LATENCY_PLOT_FIELDS else "vLLM Server Latency"
+    axis.set_title(title)
+    axis.legend()
+    figure.tight_layout()
+    figure.savefig(output_path, dpi=160)
+    plt.close(figure)
+    return output_path
+
+
+def _latency_values(
+    latency_metrics: dict[str, Any],
+    fields: tuple[tuple[str, str], ...],
+) -> tuple[list[str], list[float], list[float], list[float]]:
     labels: list[str] = []
     p50_values: list[float] = []
     p90_values: list[float] = []
     p95_values: list[float] = []
-    for field, label in LATENCY_PLOT_FIELDS:
+    for field, label in fields:
         summary = latency_metrics.get(field)
         if not isinstance(summary, dict):
             continue
@@ -133,21 +171,7 @@ def _latency_plot(latency_metrics: dict[str, Any], output_path: Path) -> Path:
         p50_values.append(float(p50 or 0.0))
         p90_values.append(float(p90 or 0.0))
         p95_values.append(float(p95 or 0.0))
-
-    figure, axis = plt.subplots(figsize=(10, 5))
-    x_positions = list(range(len(labels)))
-    axis.bar([x - 0.25 for x in x_positions], p50_values, width=0.25, label="p50")
-    axis.bar(x_positions, p90_values, width=0.25, label="p90")
-    axis.bar([x + 0.25 for x in x_positions], p95_values, width=0.25, label="p95")
-    axis.set_xticks(x_positions)
-    axis.set_xticklabels(labels, rotation=35, ha="right")
-    axis.set_ylabel("seconds")
-    axis.set_title("Server Latency")
-    axis.legend()
-    figure.tight_layout()
-    figure.savefig(output_path, dpi=160)
-    plt.close(figure)
-    return output_path
+    return labels, p50_values, p90_values, p95_values
 
 
 def _cost_plot(cost_metrics: dict[str, Any], output_path: Path) -> Path:

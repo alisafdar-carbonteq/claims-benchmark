@@ -20,6 +20,22 @@ class CostInputs:
     ended_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class GeminiCostInputs:
+    total_docs: int
+    total_input_tokens: int
+    total_visible_output_tokens: int
+    total_billable_output_tokens: int
+    total_thinking_tokens: int
+    input_token_rate_per_1m: float
+    output_token_rate_per_1m: float
+    model_name: str
+    thinking_level: str = ""
+    media_resolution: str = ""
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+
+
 def compute_cost_metrics(inputs: CostInputs) -> dict[str, Any]:
     benchmark_run_cost_usd = (
         inputs.pod_compute_seconds * inputs.pod_rate_per_second + inputs.storage_proration_usd
@@ -40,6 +56,36 @@ def compute_cost_metrics(inputs: CostInputs) -> dict[str, Any]:
         "cost_per_doc": _safe_divide(benchmark_run_cost_usd, inputs.total_docs),
         "cost_per_1k_output_tokens": _safe_divide(
             benchmark_run_cost_usd, inputs.total_output_tokens / 1000
+        ),
+    }
+
+
+def compute_gemini_cost_metrics(inputs: GeminiCostInputs) -> dict[str, Any]:
+    input_cost_usd = inputs.total_input_tokens / 1_000_000 * inputs.input_token_rate_per_1m
+    output_cost_usd = (
+        inputs.total_billable_output_tokens / 1_000_000 * inputs.output_token_rate_per_1m
+    )
+    benchmark_run_cost_usd = input_cost_usd + output_cost_usd
+    return {
+        "pricing_mode": "google_generative_ai_token_usage",
+        "model_name": inputs.model_name,
+        "thinking_level": inputs.thinking_level,
+        "media_resolution": inputs.media_resolution,
+        "started_at": _format_dt(inputs.started_at),
+        "ended_at": _format_dt(inputs.ended_at),
+        "input_token_rate_per_1m": inputs.input_token_rate_per_1m,
+        "output_token_rate_per_1m": inputs.output_token_rate_per_1m,
+        "total_docs": inputs.total_docs,
+        "total_input_tokens": inputs.total_input_tokens,
+        "total_visible_output_tokens": inputs.total_visible_output_tokens,
+        "total_thinking_tokens": inputs.total_thinking_tokens,
+        "total_billable_output_tokens": inputs.total_billable_output_tokens,
+        "input_cost_usd": input_cost_usd,
+        "output_cost_usd": output_cost_usd,
+        "benchmark_run_cost_usd": benchmark_run_cost_usd,
+        "cost_per_doc": _safe_divide(benchmark_run_cost_usd, inputs.total_docs),
+        "cost_per_1k_billable_output_tokens": _safe_divide(
+            benchmark_run_cost_usd, inputs.total_billable_output_tokens / 1000
         ),
     }
 
