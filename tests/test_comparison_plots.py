@@ -36,18 +36,14 @@ def test_latency_extraction_uses_backend_appropriate_fields(tmp_path: Path) -> N
         model_name="zai-org/GLM-OCR",
         backend="openai_vllm",
         server_e2e_p95=10,
-        server_ttft_p95=2,
         client_e2e_p95=99,
-        client_ttft_p95=88,
     )
     _write_run(
         runs_dir / "20260102_000000",
         model_name="gemini-3-flash-preview",
         backend="google_gemini",
         server_e2e_p95=99,
-        server_ttft_p95=88,
         client_e2e_p95=20,
-        client_ttft_p95=5,
     )
 
     frame = comparison_frame(select_latest_runs_by_model(discover_complete_runs(runs_dir)))
@@ -55,13 +51,9 @@ def test_latency_extraction_uses_backend_appropriate_fields(tmp_path: Path) -> N
     gemini = frame.loc[frame["model_name"] == "gemini-3-flash-preview"].iloc[0]
 
     assert glm["e2e_latency_source"] == "server_e2e_latency_s"
-    assert glm["ttft_source"] == "server_ttft_s"
     assert glm["e2e_latency_p95"] == 10
-    assert glm["ttft_p95"] == 2
     assert gemini["e2e_latency_source"] == "client_e2e_latency_s"
-    assert gemini["ttft_source"] == "client_ttft_s"
     assert gemini["e2e_latency_p95"] == 20
-    assert gemini["ttft_p95"] == 5
 
 
 def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> None:
@@ -73,7 +65,6 @@ def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> No
         model_name="gemini-3-flash-preview",
         backend="google_gemini",
         client_e2e_p95=12,
-        client_ttft_p95=4,
     )
 
     outputs = generate_comparison_plots(
@@ -90,7 +81,6 @@ def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> No
     assert "quality_value_similarity_score.png" in names
     assert "quality_global_summary.png" in names
     assert "latency_e2e_p50_p90_p95.png" in names
-    assert "latency_ttft_p50_p90_p95.png" in names
     assert "cost_per_doc.png" in names
     assert (output_dir / "comparison_summary.csv").read_text().startswith("run_id,")
 
@@ -102,9 +92,7 @@ def _write_run(
     backend: str = "openai_vllm",
     key_f1: float = 0.7,
     server_e2e_p95: float = 3.0,
-    server_ttft_p95: float = 1.0,
     client_e2e_p95: float = 4.0,
-    client_ttft_p95: float = 2.0,
 ) -> None:
     _write_json(
         run_dir / "run_config.json",
@@ -128,9 +116,7 @@ def _write_run(
         run_dir / "latency_metrics.json",
         {
             "server_e2e_latency_s": _summary(server_e2e_p95),
-            "server_ttft_s": _summary(server_ttft_p95),
             "client_e2e_latency_s": _summary(client_e2e_p95),
-            "client_ttft_s": _summary(client_ttft_p95),
         },
     )
     _write_json(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 from typing import Any
 
 import orjson
@@ -52,10 +53,19 @@ def run_benchmark(
     backend = _normalized_backend(settings)
     _require_backend_settings(settings, backend)
     started_at = datetime.now(timezone.utc)
-    output_dir = Path(run_dir or _default_run_dir(settings.data_root, started_at))
+    dataset = JsonlDatasetRepository(dataset_path or settings.processed_dataset_path)
+    dataset_label = _dataset_label(dataset.dataset_path)
+    output_dir = Path(
+        run_dir
+        or _default_run_dir(
+            settings.data_root,
+            started_at,
+            model_name=settings.model_name,
+            dataset_label=dataset_label,
+        )
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    dataset = JsonlDatasetRepository(dataset_path or settings.processed_dataset_path)
     prompt_builder = PromptBuilder()
     sample_metrics: list[dict[str, Any]] = []
     server_latency_records: list[dict[str, Any]] = []
@@ -65,21 +75,14 @@ def run_benchmark(
 
     _write_json(
         output_dir / "run_config.json",
-        {
-            "model_name": settings.model_name,
-            "dataset_path": str(dataset.dataset_path),
-            "run_dir": str(output_dir),
-            "inference_backend": backend,
-            "temperature": settings.temperature,
-            "max_tokens": settings.max_tokens,
-            "use_vllm_json_guardrail": settings.use_vllm_json_guardrail,
-            "qianfan_thinking_mode": settings.qianfan_thinking_mode,
-            "qianfan_thinking_active": _qianfan_thinking_active(settings),
-            "gemini_thinking_level": settings.gemini_thinking_level,
-            "gemini_media_resolution": settings.gemini_media_resolution,
-            "gemini_use_pdf_input": settings.gemini_use_pdf_input,
-            "started_at": started_at.isoformat(),
-        },
+        _run_config(
+            settings,
+            backend=backend,
+            dataset_path=dataset.dataset_path,
+            dataset_label=dataset_label,
+            output_dir=output_dir,
+            started_at=started_at,
+        ),
     )
 
     with _model_client(settings, backend) as client:
@@ -89,7 +92,8 @@ def run_benchmark(
 
             sample_id = str(sample["sample_id"])
             category = str(sample["category"])
-            prompt = _apply_model_prompt_mode(prompt_builder.build_prompt(category), settings)
+            prompt_category = _prompt_category_for_sample(sample)
+            prompt = _apply_model_prompt_mode(prompt_builder.build_prompt(prompt_category), settings)
             image_paths = [Path(path) for path in sample.get("image_paths", [])]
 
             before_metrics = _metrics_snapshot(settings) if backend == OPENAI_VLLM_BACKEND else {}
@@ -120,6 +124,7 @@ def run_benchmark(
                 "sample_id": sample_id,
                 "pdfClaimId": sample.get("pdfClaimId"),
                 "category": category,
+                "prompt_category": prompt_category,
                 "request_id": model_response.request_id,
                 "raw_text": parsed.raw_text,
                 "parsed_json": parsed.parsed_json,
@@ -137,6 +142,7 @@ def run_benchmark(
                     "sample_id": sample_id,
                     "pdfClaimId": sample.get("pdfClaimId"),
                     "category": category,
+                    "prompt_category": prompt_category,
                     "json_valid": parsed.json_valid,
                     "schema_valid": parsed.schema_valid,
                     "prediction": parsed.parsed_json,
@@ -148,6 +154,7 @@ def run_benchmark(
                 "sample_id": sample_id,
                 "pdfClaimId": sample.get("pdfClaimId"),
                 "category": category,
+                "prompt_category": prompt_category,
                 "json_valid": parsed.json_valid,
                 "schema_valid": parsed.schema_valid,
                 **token_counts,
@@ -242,6 +249,10 @@ def _model_client(settings: Settings, backend: str) -> OpenAIVLLMClient | Gemini
     return OpenAIVLLMClient(settings)
 
 
+def _prompt_category_for_sample(sample: dict[str, Any]) -> str:
+    return str(sample.get("prompt_category") or sample["category"])
+
+
 def _empty_server_metrics() -> dict[str, Any]:
     return {
         "server_e2e_latency_s": None,
@@ -257,9 +268,6 @@ def _empty_server_metrics() -> dict[str, Any]:
 def _client_latency_metrics(metadata: dict[str, Any]) -> dict[str, Any]:
     return {
         "client_e2e_latency_s": metadata.get("client_e2e_latency_s"),
-        "client_ttft_s": metadata.get("client_ttft_s"),
-        "client_decode_s": metadata.get("client_decode_s"),
-        "client_output_tokens_per_second": metadata.get("client_output_tokens_per_second"),
     }
 
 
@@ -317,9 +325,64 @@ def _qianfan_thinking_active(settings: Settings) -> bool:
     return settings.qianfan_thinking_mode and "qianfan-ocr" in settings.model_name.lower()
 
 
-def _default_run_dir(data_root: str, started_at: datetime) -> Path:
-    run_id = started_at.strftime("%Y%m%d_%H%M%S")
+def _run_config(
+    settings: Settings,
+    *,
+    backend: str,
+    dataset_path: Path,
+    dataset_label: str,
+    output_dir: Path,
+    started_at: datetime,
+) -> dict[str, Any]:
+    config: dict[str, Any] = {
+        "model_name": settings.model_name,
+        "dataset": dataset_label,
+        "dataset_path": str(dataset_path),
+        "run_dir": str(output_dir),
+        "inference_backend": backend,
+        "temperature": settings.temperature,
+        "max_tokens": settings.max_tokens,
+        "started_at": started_at.isoformat(),
+    }
+    if backend == OPENAI_VLLM_BACKEND:
+        config["use_vllm_json_guardrail"] = settings.use_vllm_json_guardrail
+        if _qianfan_thinking_active(settings):
+            config["qianfan_thinking_mode"] = settings.qianfan_thinking_mode
+            config["qianfan_thinking_active"] = True
+    elif backend == GOOGLE_GEMINI_BACKEND:
+        config["gemini_thinking_level"] = settings.gemini_thinking_level
+        config["gemini_media_resolution"] = settings.gemini_media_resolution
+        config["gemini_use_pdf_input"] = settings.gemini_use_pdf_input
+    return config
+
+
+def _dataset_label(dataset_path: Path | str) -> str:
+    path = Path(dataset_path)
+    if path.name == "dataset.jsonl" and path.parent.name:
+        return _slugify_run_part(path.parent.name)
+    return _slugify_run_part(path.stem or "dataset")
+
+
+def _default_run_dir(
+    data_root: str,
+    started_at: datetime,
+    *,
+    model_name: str,
+    dataset_label: str,
+) -> Path:
+    run_id = "_".join(
+        (
+            _slugify_run_part(model_name),
+            _slugify_run_part(dataset_label),
+            started_at.strftime("%Y%m%d_%H%M%S"),
+        )
+    )
     return Path(data_root) / "runs" / run_id
+
+
+def _slugify_run_part(value: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", value).strip("-").lower()
+    return slug or "unknown"
 
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:

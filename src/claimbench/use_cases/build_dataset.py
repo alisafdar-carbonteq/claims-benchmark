@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from claimbench.adapters.dataset.dataset_normalizer import (
     DatasetBuildResult,
     build_normalized_dataset,
+)
+from claimbench.config.samples import (
+    SAMPLE_NAMES,
+    sample_dataset_path,
+    sample_raw_root,
+    sample_rendered_root,
 )
 from claimbench.config.settings import Settings
 
@@ -13,14 +17,16 @@ def build_dataset(
     settings: Settings,
     *,
     overwrite_rendered: bool = False,
-    output_path: Path | str | None = None,
-) -> DatasetBuildResult:
-    dataset_path = Path(output_path or settings.processed_dataset_path)
-    rendered_root = Path(settings.data_root) / "processed" / "rendered"
-    return build_normalized_dataset(
-        settings.raw_data_root,
-        dataset_path,
-        rendered_root=rendered_root,
-        render_dpi=settings.render_dpi,
-        overwrite_rendered=overwrite_rendered,
-    )
+) -> list[DatasetBuildResult]:
+    results: list[DatasetBuildResult] = []
+    for sample in SAMPLE_NAMES:
+        results.append(
+            build_normalized_dataset(
+                sample_raw_root(settings.data_root, sample),
+                sample_dataset_path(settings.data_root, sample),
+                rendered_root=sample_rendered_root(settings.data_root, sample),
+                render_dpi=settings.render_dpi,
+                overwrite_rendered=overwrite_rendered,
+            )
+        )
+    return results

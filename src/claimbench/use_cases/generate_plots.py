@@ -21,8 +21,6 @@ GLOBAL_QUALITY_FIELDS = (
 )
 CLIENT_LATENCY_PLOT_FIELDS = (
     ("client_e2e_latency_s", "Client E2E"),
-    ("client_ttft_s", "Client TTFT"),
-    ("client_decode_s", "Client Decode"),
 )
 SERVER_LATENCY_PLOT_FIELDS = (
     ("server_e2e_latency_s", "Server E2E"),

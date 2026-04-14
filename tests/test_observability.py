@@ -96,12 +96,10 @@ def test_gemini_cost_formulas() -> None:
 def test_client_latency_summary() -> None:
     summary = summarize_client_latency(
         [
-            {"client_e2e_latency_s": 1, "client_ttft_s": 0.2, "client_decode_s": 0.8},
-            {"client_e2e_latency_s": 3, "client_ttft_s": 0.4, "client_decode_s": 2.6},
+            {"client_e2e_latency_s": 1},
+            {"client_e2e_latency_s": 3},
         ]
     )
 
     assert summary["client_e2e_latency_s"]["mean"] == 2
     assert summary["client_e2e_latency_s"]["p50"] == 2
-    assert summary["client_ttft_s"]["mean"] == 0.30000000000000004
-    assert summary["client_output_tokens_per_second"]["count"] == 0

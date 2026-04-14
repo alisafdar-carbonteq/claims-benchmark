@@ -18,9 +18,6 @@ VLLM_METRIC_TO_OUTPUT_FIELD = {
 }
 CLIENT_LATENCY_FIELDS = (
     "client_e2e_latency_s",
-    "client_ttft_s",
-    "client_decode_s",
-    "client_output_tokens_per_second",
 )
 
 _METRIC_RE = re.compile(r"^(?P<name>[A-Za-z_:][A-Za-z0-9_:]*)(?:\{[^}]*\})?\s+(?P<value>[-+0-9.eE]+)$")

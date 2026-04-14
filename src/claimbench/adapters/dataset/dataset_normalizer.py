@@ -13,7 +13,7 @@ from claimbench.adapters.dataset.csv_ground_truth_reader import (
     read_ground_truth_rows,
 )
 from claimbench.adapters.dataset.pdf_renderer import render_pdf_to_pngs
-from claimbench.config.categories import slug_for_raw_category
+from claimbench.config.categories import prompt_slug_for_document_class, slug_for_raw_category
 from claimbench.schemas.claim import Claim
 from claimbench.utils.paths import relative_posix_path
 
@@ -39,10 +39,13 @@ def iter_normalized_dataset_rows(
     rendered_base = Path(rendered_root)
     for category_dir in sorted(path for path in root.iterdir() if path.is_dir()):
         raw_category = category_dir.name
-        category_slug = slug_for_raw_category(raw_category)
         csv_path = find_category_csv(category_dir)
 
         for csv_row in read_ground_truth_rows(csv_path):
+            category_slug, prompt_category_slug, category_source = _resolve_row_categories(
+                raw_category=raw_category,
+                document_class=csv_row.document_class,
+            )
             pdf_path = category_dir / f"{csv_row.pdf_claim_id}.pdf"
             if not pdf_path.exists():
                 raise FileNotFoundError(
@@ -72,6 +75,7 @@ def iter_normalized_dataset_rows(
                 "sample_id": f"{category_slug}_{csv_row.pdf_claim_id}",
                 "pdfClaimId": csv_row.pdf_claim_id,
                 "category": category_slug,
+                "prompt_category": prompt_category_slug,
                 "image_paths": [relative_posix_path(path) for path in image_paths],
                 "ground_truth": claim.model_dump(mode="json"),
                 "schema_name": "claim",
@@ -80,6 +84,7 @@ def iter_normalized_dataset_rows(
                     "source_pdf_path": relative_posix_path(pdf_path),
                     "raw_category": raw_category,
                     "documentClass": csv_row.document_class,
+                    "category_source": category_source,
                     "csv_path": relative_posix_path(csv_path),
                     "csv_row_number": csv_row.row_number,
                     "render_dpi": render_dpi,
@@ -119,6 +124,21 @@ def build_normalized_dataset(
         row_count=row_count,
         rendered_image_count=rendered_image_count,
     )
+
+
+def _resolve_row_categories(
+    *,
+    raw_category: str,
+    document_class: str | None,
+) -> tuple[str, str, str]:
+    category_slug = slug_for_raw_category(raw_category)
+    if category_slug == "miscellaneous":
+        return (
+            category_slug,
+            prompt_slug_for_document_class(document_class),
+            "miscellaneous_documentClass_prompt",
+        )
+    return category_slug, category_slug, "directory"
 
 
 def canonicalize_claim_payload(payload: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:

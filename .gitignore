@@ -16,3 +16,4 @@ wheels/
 data/processed/rendered/
 data/runs/
 data/raw/
+data/processed/

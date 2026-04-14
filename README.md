@@ -245,34 +245,32 @@ uv run ruff check .
 uv run python scripts/build_dataset.py --overwrite-rendered
 ```
 
-This reads `data/raw/Evaluation-Baseline-Dataset`, renders each PDF page to `data/processed/rendered/<category>/<pdfClaimId>/001.png`, and writes `data/processed/dataset.jsonl`.
+This builds both named samples:
 
-The generated JSONL uses canonical category slugs:
+- `data/processed/sample-a/dataset.jsonl` with rendered pages under `data/processed/sample-a/rendered`
+- `data/processed/sample-b/dataset.jsonl` with rendered pages under `data/processed/sample-b/rendered`
 
-- `adam_bressler`
-- `cms-1450`
-- `cms-1500`
-- `gds`
-- `manuel_castro`
-- `suwanee-foot-ankle-specialist`
+For `sample-a`, category scoring has four buckets: `cms-1450`, `cms-1500`, `gds`, and `miscellaneous`. Miscellaneous documents still use their real document-class prompt through `prompt_category`. For `sample-b`, category scoring follows the normal category-per-directory layout.
 
 ## Run Benchmark
 
 Run one smoke sample first:
 
 ```bash
-uv run python scripts/run_benchmark.py --limit 1
+uv run python scripts/run_benchmark.py --sample sample-a --limit 1
+uv run python scripts/run_benchmark.py --sample sample-b --limit 1
 ```
 
 Run the full benchmark:
 
 ```bash
-uv run python scripts/run_benchmark.py
+uv run python scripts/run_benchmark.py --sample sample-a
+uv run python scripts/run_benchmark.py --sample sample-b
 ```
 
-The benchmark runs sequentially, sends rendered pages plus the category prompt to the configured backend, stores raw predictions, writes readable parsed predictions, validates JSON/schema output, computes quality metrics, computes backend-appropriate latency and cost metrics, and saves plots under `data/runs/<run_id>/plots`.
+The benchmark runs sequentially, sends rendered pages plus the category prompt to the configured backend, stores raw predictions, writes readable parsed predictions, validates JSON/schema output, computes quality metrics, computes backend-appropriate latency and cost metrics, and saves plots under `data/runs/<model>_<sample>_<timestamp>/plots`.
 
-For `openai_vllm`, latency includes inferred vLLM server metrics from `/metrics` plus client E2E latency. For `google_gemini`, latency includes streaming client TTFT, client E2E latency, client decode time, and client output tokens per second.
+For `openai_vllm`, latency includes inferred vLLM server metrics from `/metrics` plus client E2E latency. For `google_gemini`, latency includes client E2E latency measured around the streamed response.
 
 Prediction artifacts:
 

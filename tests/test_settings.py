@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 
+from claimbench.config.samples import resolve_benchmark_dataset_path
 from claimbench.config.settings import Settings
 from claimbench.use_cases.run_benchmark import (
     _apply_model_prompt_mode,
+    _dataset_label,
+    _default_run_dir,
     _latency_summary,
+    _prompt_category_for_sample,
     _require_backend_settings,
+    _run_config,
     run_benchmark,
 )
 
@@ -52,7 +59,7 @@ def test_gemini_latency_summary_omits_empty_server_metrics() -> None:
     summary = _latency_summary(
         "google_gemini",
         [{"server_e2e_latency_s": None}],
-        [{"client_e2e_latency_s": 1.0, "client_ttft_s": 0.8}],
+        [{"client_e2e_latency_s": 1.0}],
     )
 
     assert summary["latency_mode"] == "google_generative_ai_client_streaming"
@@ -92,3 +99,117 @@ def test_qianfan_thinking_mode_appends_think_token_only_for_qianfan() -> None:
     assert _apply_model_prompt_mode("extract\n\n", qianfan_settings).endswith("<think>")
     assert _apply_model_prompt_mode("extract", glm_settings) == "extract"
     assert _apply_model_prompt_mode("extract", disabled_settings) == "extract"
+
+
+def test_prompt_category_prefers_explicit_prompt_category() -> None:
+    assert (
+        _prompt_category_for_sample(
+            {
+                "category": "miscellaneous",
+                "prompt_category": "adam_bressler",
+            }
+        )
+        == "adam_bressler"
+    )
+    assert _prompt_category_for_sample({"category": "cms-1450"}) == "cms-1450"
+
+
+def test_benchmark_sample_flag_resolves_named_dataset_paths(tmp_path) -> None:
+    assert resolve_benchmark_dataset_path(str(tmp_path), None, "sample-a") == (
+        tmp_path / "processed" / "sample-a" / "dataset.jsonl"
+    )
+    assert resolve_benchmark_dataset_path(str(tmp_path), None, "sample-b") == (
+        tmp_path / "processed" / "sample-b" / "dataset.jsonl"
+    )
+    assert resolve_benchmark_dataset_path(str(tmp_path), None, None) == (
+        tmp_path / "processed" / "sample-b" / "dataset.jsonl"
+    )
+
+
+def test_benchmark_sample_flag_rejects_dataset_path_combo(tmp_path) -> None:
+    with pytest.raises(ValueError, match="--sample cannot be used"):
+        resolve_benchmark_dataset_path(str(tmp_path), tmp_path / "custom.jsonl", "sample-a")
+
+
+def test_default_run_dir_includes_time_model_and_dataset() -> None:
+    started_at = datetime(2026, 4, 14, 1, 2, 3, tzinfo=timezone.utc)
+
+    assert _default_run_dir(
+        "data",
+        started_at,
+        model_name="PaddlePaddle/PaddleOCR-VL-1.5",
+        dataset_label="sample-a",
+    ).as_posix() == "data/runs/paddlepaddle-paddleocr-vl-1-5_sample-a_20260414_010203"
+
+
+def test_dataset_label_uses_named_sample_parent() -> None:
+    assert _dataset_label("data/processed/sample-a/dataset.jsonl") == "sample-a"
+    assert _dataset_label("data/custom/my-eval.jsonl") == "my-eval"
+
+
+def test_run_config_only_includes_relevant_vllm_fields(tmp_path) -> None:
+    settings = Settings(
+        _env_file=None,
+        model_name="PaddlePaddle/PaddleOCR-VL-1.5",
+        use_vllm_json_guardrail=True,
+        qianfan_thinking_mode=False,
+    )
+
+    config = _run_config(
+        settings,
+        backend="openai_vllm",
+        dataset_path=tmp_path / "dataset.jsonl",
+        dataset_label="sample-a",
+        output_dir=tmp_path / "run",
+        started_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+
+    assert config["use_vllm_json_guardrail"] is True
+    assert "qianfan_thinking_mode" not in config
+    assert "qianfan_thinking_active" not in config
+    assert "gemini_thinking_level" not in config
+
+
+def test_run_config_only_includes_active_qianfan_fields(tmp_path) -> None:
+    settings = Settings(
+        _env_file=None,
+        model_name="baidu/Qianfan-OCR",
+        qianfan_thinking_mode=True,
+    )
+
+    config = _run_config(
+        settings,
+        backend="openai_vllm",
+        dataset_path=tmp_path / "dataset.jsonl",
+        dataset_label="sample-b",
+        output_dir=tmp_path / "run",
+        started_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+
+    assert config["qianfan_thinking_mode"] is True
+    assert config["qianfan_thinking_active"] is True
+    assert "gemini_thinking_level" not in config
+
+
+def test_run_config_only_includes_relevant_gemini_fields(tmp_path) -> None:
+    settings = Settings(
+        _env_file=None,
+        inference_backend="google_gemini",
+        model_name="gemini-3-flash-preview",
+        gemini_thinking_level="medium",
+        gemini_media_resolution="medium",
+    )
+
+    config = _run_config(
+        settings,
+        backend="google_gemini",
+        dataset_path=tmp_path / "dataset.jsonl",
+        dataset_label="sample-a",
+        output_dir=tmp_path / "run",
+        started_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+
+    assert config["gemini_thinking_level"] == "medium"
+    assert config["gemini_media_resolution"] == "medium"
+    assert "use_vllm_json_guardrail" not in config
+    assert "qianfan_thinking_mode" not in config

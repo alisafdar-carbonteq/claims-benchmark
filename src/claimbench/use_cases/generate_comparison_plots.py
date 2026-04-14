@@ -34,9 +34,9 @@ OUTPUT_FILES = (
     "quality_value_similarity_score.png",
     "quality_global_summary.png",
     "latency_e2e_p50_p90_p95.png",
-    "latency_ttft_p50_p90_p95.png",
     "cost_per_doc.png",
 )
+LEGACY_OUTPUT_FILES = ("latency_ttft_p50_p90_p95.png",)
 MODEL_LABELS = {
     "zai-org/GLM-OCR": "GLM-OCR",
     "baidu/Qianfan-OCR": "Qianfan-OCR",
@@ -92,14 +92,6 @@ def generate_comparison_plots(
             metric_prefix="e2e_latency",
             title="E2E Latency",
             output_path=output / "latency_e2e_p50_p90_p95.png",
-        )
-    )
-    saved.append(
-        _latency_grouped_plot(
-            frame=frame,
-            metric_prefix="ttft",
-            title="TTFT",
-            output_path=output / "latency_ttft_p50_p90_p95.png",
         )
     )
     saved.append(
@@ -164,9 +156,6 @@ def comparison_warnings(frame: pd.DataFrame) -> list[str]:
         "e2e_latency_p50",
         "e2e_latency_p90",
         "e2e_latency_p95",
-        "ttft_p50",
-        "ttft_p90",
-        "ttft_p95",
         "cost_per_doc",
     ]
     for row in frame.to_dict("records"):
@@ -182,8 +171,7 @@ def _comparison_row(run: CompletedRun) -> dict[str, Any]:
     model_name = str(run.run_config["model_name"])
     backend = _backend(run)
     overall_macro = run.global_metrics.get("overall_macro", {})
-    e2e_latency, e2e_source = _latency_summary(run, metric_name="e2e")
-    ttft_latency, ttft_source = _latency_summary(run, metric_name="ttft")
+    e2e_latency, e2e_source = _e2e_latency_summary(run)
 
     row: dict[str, Any] = {
         "run_id": run.run_id,
@@ -192,7 +180,6 @@ def _comparison_row(run: CompletedRun) -> dict[str, Any]:
         "model_label": _model_label(model_name),
         "backend": backend,
         "e2e_latency_source": e2e_source,
-        "ttft_source": ttft_source,
         "cost_per_doc": _float_or_none(run.cost_metrics.get("cost_per_doc")),
     }
     if isinstance(overall_macro, dict):
@@ -201,23 +188,22 @@ def _comparison_row(run: CompletedRun) -> dict[str, Any]:
 
     for quantile in LATENCY_QUANTILES:
         row[f"e2e_latency_{quantile}"] = _float_or_none(e2e_latency.get(quantile))
-        row[f"ttft_{quantile}"] = _float_or_none(ttft_latency.get(quantile))
 
     return row
 
 
-def _latency_summary(run: CompletedRun, *, metric_name: str) -> tuple[dict[str, Any], str]:
+def _e2e_latency_summary(run: CompletedRun) -> tuple[dict[str, Any], str]:
     backend = _backend(run)
     if backend == "google_gemini":
-        field = "client_e2e_latency_s" if metric_name == "e2e" else "client_ttft_s"
+        field = "client_e2e_latency_s"
         return _summary_or_empty(run.latency_metrics.get(field)), field
 
-    field = "server_e2e_latency_s" if metric_name == "e2e" else "server_ttft_s"
+    field = "server_e2e_latency_s"
     server_summary = _summary_or_empty(run.latency_metrics.get(field))
     if server_summary:
         return server_summary, field
 
-    fallback = "client_e2e_latency_s" if metric_name == "e2e" else "client_ttft_s"
+    fallback = "client_e2e_latency_s"
     return _summary_or_empty(run.latency_metrics.get(fallback)), fallback
 
 
@@ -277,6 +263,10 @@ def _prepare_output_dir(output_dir: Path, *, overwrite: bool) -> None:
     if overwrite:
         for path in existing_outputs:
             path.unlink()
+        for filename in LEGACY_OUTPUT_FILES:
+            legacy_path = output_dir / filename
+            if legacy_path.exists():
+                legacy_path.unlink()
 
 
 def _single_metric_bar_plot(

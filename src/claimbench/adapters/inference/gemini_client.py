@@ -47,7 +47,6 @@ class GeminiClient:
         config = _build_config(self.settings)
 
         started = time.perf_counter()
-        first_text_at: float | None = None
         text_chunks: list[str] = []
         usage: dict[str, Any] = {}
         finish_reason: str | None = None
@@ -60,8 +59,6 @@ class GeminiClient:
         )
         for chunk in stream:
             chunk_text = _chunk_text(chunk)
-            if chunk_text and first_text_at is None:
-                first_text_at = time.perf_counter()
             if chunk_text:
                 text_chunks.append(chunk_text)
 
@@ -74,16 +71,6 @@ class GeminiClient:
         ended = time.perf_counter()
         raw_text = "".join(text_chunks)
         client_e2e_latency_s = ended - started
-        client_ttft_s = None if first_text_at is None else first_text_at - started
-        client_decode_s = (
-            None if client_ttft_s is None else client_e2e_latency_s - client_ttft_s
-        )
-        visible_output_tokens = int(usage.get("completion_tokens") or 0)
-        client_output_tokens_per_second = (
-            None
-            if client_decode_s is None or client_decode_s <= 0
-            else visible_output_tokens / client_decode_s
-        )
 
         return ModelClientResponse(
             request_id=request_id,
@@ -94,9 +81,6 @@ class GeminiClient:
                 "endpoint": "google_generative_ai",
                 "model": self.settings.model_name,
                 "client_e2e_latency_s": client_e2e_latency_s,
-                "client_ttft_s": client_ttft_s,
-                "client_decode_s": client_decode_s,
-                "client_output_tokens_per_second": client_output_tokens_per_second,
                 "image_count": len(image_paths),
                 "temperature": self.settings.temperature,
                 "max_tokens": self.settings.max_tokens,

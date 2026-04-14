@@ -18,9 +18,9 @@ class Settings(BaseSettings):
     model_name: str = "zai-org/GLM-OCR"
     inference_backend: str = "openai_vllm"
 
-    raw_data_root: str = "data/raw/Evaluation-Baseline-Dataset"
+    raw_data_root: str = "data/raw/sample-b"
     data_root: str = "data"
-    processed_dataset_path: str = "data/processed/dataset.jsonl"
+    processed_dataset_path: str = "data/processed/sample-b/dataset.jsonl"
 
     render_dpi: int = 200
     request_timeout_seconds: float = 180.0
