@@ -69,7 +69,7 @@ def score_prediction(
 def value_similarity(path: str, predicted_value: Any, expected_value: Any) -> float:
     if predicted_value == expected_value:
         return 1.0
-    if _exact_only_path(path):
+    if not _fuzzy_match_path(path):
         return 0.0
     return SequenceMatcher(None, str(predicted_value), str(expected_value)).ratio()
 
@@ -80,14 +80,7 @@ def _safe_divide(numerator: float, denominator: float) -> float:
     return numerator / denominator
 
 
-def _exact_only_path(path: str) -> bool:
+def _fuzzy_match_path(path: str) -> bool:
     field = path.rsplit(".", maxsplit=1)[-1]
     field = field.split("[", maxsplit=1)[0]
-    return field in {
-        "dos",
-        "dob",
-        "hospitalAdmitDate",
-        "hospitalReleaseDate",
-        "gender",
-        "charge",
-    }
+    return field in {"vendor", "facility"}

@@ -297,3 +297,4 @@ uv run python scripts/generate_comparison_plots.py --overwrite
 uv run python scripts/run_quality.py data/runs/<run_id>/predictions.jsonl data/runs/<run_id>
 uv run python scripts/run_latency.py data/runs/<run_id>/sample_metrics.jsonl data/runs/<run_id>/latency_metrics.json
 ```
+

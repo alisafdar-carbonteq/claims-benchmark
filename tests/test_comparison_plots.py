@@ -6,6 +6,7 @@ from typing import Any
 import orjson
 
 from claimbench.use_cases.generate_comparison_plots import (
+    comparison_category_frame,
     comparison_frame,
     discover_complete_runs,
     generate_comparison_plots,
@@ -56,6 +57,19 @@ def test_latency_extraction_uses_backend_appropriate_fields(tmp_path: Path) -> N
     assert gemini["e2e_latency_p95"] == 20
 
 
+def test_category_quality_extraction_reads_category_metrics_csv(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    _write_run(runs_dir / "20260101_000000", model_name="model-a", key_f1=0.8)
+
+    frame = comparison_category_frame(discover_complete_runs(runs_dir))
+
+    assert set(frame["category"]) == {"cms-1450", "gds"}
+    cms = frame.loc[frame["category"] == "cms-1450"].iloc[0]
+    assert cms["model_name"] == "model-a"
+    assert cms["key_f1"] == 0.8
+    assert cms["value_similarity_score"] == 0.8
+
+
 def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> None:
     runs_dir = tmp_path / "runs"
     output_dir = tmp_path / "comparison"
@@ -75,14 +89,20 @@ def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> No
 
     names = {path.name for path in outputs}
     assert "comparison_summary.csv" in names
+    assert "category_comparison_summary.csv" in names
     assert "quality_key_precision.png" in names
     assert "quality_key_recall.png" in names
     assert "quality_key_f1.png" in names
     assert "quality_value_similarity_score.png" in names
     assert "quality_global_summary.png" in names
+    assert "quality_by_category_key_precision.png" in names
+    assert "quality_by_category_key_recall.png" in names
+    assert "quality_by_category_key_f1.png" in names
+    assert "quality_by_category_value_similarity_score.png" in names
     assert "latency_e2e_p50_p90_p95.png" in names
     assert "cost_per_doc.png" in names
     assert (output_dir / "comparison_summary.csv").read_text().startswith("run_id,")
+    assert (output_dir / "category_comparison_summary.csv").read_text().startswith("run_id,")
 
 
 def _write_run(
@@ -124,6 +144,11 @@ def _write_run(
         {
             "cost_per_doc": 0.1,
         },
+    )
+    (run_dir / "category_metrics.csv").write_text(
+        "key_precision,key_recall,key_f1,value_similarity_score,category,doc_count,tp,fp,fn\n"
+        f"{key_f1},{key_f1},{key_f1},{key_f1},cms-1450,1,1,0,0\n"
+        f"{key_f1 / 2},{key_f1 / 2},{key_f1 / 2},{key_f1 / 2},gds,1,1,0,0\n"
     )
 
 

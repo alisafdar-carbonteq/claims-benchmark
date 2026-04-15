@@ -3,7 +3,7 @@ from __future__ import annotations
 from claimbench.adapters.scoring.aggregates import aggregate_sample_metrics
 from claimbench.adapters.scoring.flatten import flatten_scalar_leaves
 from claimbench.adapters.scoring.normalize import normalize_value
-from claimbench.adapters.scoring.quality import score_prediction
+from claimbench.adapters.scoring.quality import score_prediction, value_similarity
 
 
 def test_flatten_scalar_leaves_skips_nulls_and_indexes_arrays() -> None:
@@ -58,6 +58,18 @@ def test_quality_metric_math() -> None:
     assert metrics.key_recall == 1.0
     assert round(metrics.key_f1, 4) == 0.8571
     assert metrics.value_similarity_score == 1.0
+
+
+def test_value_similarity_is_fuzzy_only_for_vendor_and_facility() -> None:
+    assert value_similarity("vendor", "ADAM BRESSLER MD", "ADAM BRESSLER") >= 0.80
+    assert value_similarity("facility", "MUSCOGEE COUNTY", "MUSCOGEE COUNTY JAIL") >= 0.80
+    assert value_similarity("taxId", "205106086", "205106087") == 0.0
+    assert value_similarity("patients[0].firstName", "CHRIS", "CHRISTOPHER") == 0.0
+    assert value_similarity("patients[0].physician", "JANE SMITH", "JANET SMITH") == 0.0
+    assert value_similarity("patients[0].gender", "M", "F") == 0.0
+    assert value_similarity("patients[0].services[0].cptCode", "99213", "99214") == 0.0
+    assert value_similarity("patients[0].services[0].modifiers[0]", "LT", "RT") == 0.0
+    assert value_similarity("patients[0].services[0].charge", 20000, 20001) == 0.0
 
 
 def test_aggregation_reports_category_and_overall_macro() -> None:

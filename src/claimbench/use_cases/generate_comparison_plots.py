@@ -28,11 +28,16 @@ REQUIRED_RUN_FILES = (
 )
 OUTPUT_FILES = (
     "comparison_summary.csv",
+    "category_comparison_summary.csv",
     "quality_key_precision.png",
     "quality_key_recall.png",
     "quality_key_f1.png",
     "quality_value_similarity_score.png",
     "quality_global_summary.png",
+    "quality_by_category_key_precision.png",
+    "quality_by_category_key_recall.png",
+    "quality_by_category_key_f1.png",
+    "quality_by_category_value_similarity_score.png",
     "latency_e2e_p50_p90_p95.png",
     "cost_per_doc.png",
 )
@@ -51,6 +56,7 @@ class CompletedRun:
     global_metrics: dict[str, Any]
     latency_metrics: dict[str, Any]
     cost_metrics: dict[str, Any]
+    category_metrics: pd.DataFrame | None = None
 
 
 def generate_comparison_plots(
@@ -69,8 +75,11 @@ def generate_comparison_plots(
     frame = comparison_frame(runs)
     summary_path = output / "comparison_summary.csv"
     frame.to_csv(summary_path, index=False)
+    category_frame = comparison_category_frame(runs)
+    category_summary_path = output / "category_comparison_summary.csv"
+    category_frame.to_csv(category_summary_path, index=False)
 
-    saved = [summary_path]
+    saved = [summary_path, category_summary_path]
     for field, label in QUALITY_FIELDS:
         saved.append(
             _single_metric_bar_plot(
@@ -86,6 +95,16 @@ def generate_comparison_plots(
         )
 
     saved.append(_quality_summary_plot(frame, output / "quality_global_summary.png"))
+    for field, label in QUALITY_FIELDS:
+        saved.append(
+            _category_quality_grouped_plot(
+                frame=category_frame,
+                value_field=field,
+                ylabel="Category macro score",
+                title=f"{label} by Category",
+                output_path=output / f"quality_by_category_{field}.png",
+            )
+        )
     saved.append(
         _latency_grouped_plot(
             frame=frame,
@@ -129,6 +148,7 @@ def discover_complete_runs(runs_dir: Path) -> list[CompletedRun]:
                 global_metrics=global_metrics,
                 latency_metrics=latency_metrics,
                 cost_metrics=cost_metrics,
+                category_metrics=_load_category_metrics(run_dir),
             )
         )
     return complete_runs
@@ -146,6 +166,15 @@ def select_latest_runs_by_model(runs: list[CompletedRun]) -> list[CompletedRun]:
 
 def comparison_frame(runs: list[CompletedRun]) -> pd.DataFrame:
     rows = [_comparison_row(run) for run in runs]
+    return pd.DataFrame(rows)
+
+
+def comparison_category_frame(runs: list[CompletedRun]) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    for run in runs:
+        if run.category_metrics is None:
+            continue
+        rows.extend(_comparison_category_rows(run))
     return pd.DataFrame(rows)
 
 
@@ -190,6 +219,31 @@ def _comparison_row(run: CompletedRun) -> dict[str, Any]:
         row[f"e2e_latency_{quantile}"] = _float_or_none(e2e_latency.get(quantile))
 
     return row
+
+
+def _comparison_category_rows(run: CompletedRun) -> list[dict[str, Any]]:
+    if run.category_metrics is None:
+        return []
+
+    model_name = str(run.run_config["model_name"])
+    rows: list[dict[str, Any]] = []
+    for source in run.category_metrics.to_dict("records"):
+        category = source.get("category")
+        if not isinstance(category, str) or not category.strip():
+            continue
+        row: dict[str, Any] = {
+            "run_id": run.run_id,
+            "run_dir": str(run.run_dir),
+            "model_name": model_name,
+            "model_label": _model_label(model_name),
+            "backend": _backend(run),
+            "category": category,
+            "doc_count": _float_or_none(source.get("doc_count")),
+        }
+        for field, _label in QUALITY_FIELDS:
+            row[field] = _float_or_none(source.get(field))
+        rows.append(row)
+    return rows
 
 
 def _e2e_latency_summary(run: CompletedRun) -> tuple[dict[str, Any], str]:
@@ -251,6 +305,19 @@ def _load_required_run_files(
     return values[0], values[1], values[2], values[3]
 
 
+def _load_category_metrics(run_dir: Path) -> pd.DataFrame | None:
+    path = run_dir / "category_metrics.csv"
+    if not path.exists():
+        return None
+    try:
+        frame = pd.read_csv(path)
+    except (OSError, pd.errors.ParserError):
+        return None
+    if "category" not in frame.columns:
+        return None
+    return frame
+
+
 def _prepare_output_dir(output_dir: Path, *, overwrite: bool) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     existing_outputs = [output_dir / filename for filename in OUTPUT_FILES if (output_dir / filename).exists()]
@@ -292,6 +359,68 @@ def _single_metric_bar_plot(
         axis.set_ylim(*y_limit)
     axis.grid(axis="y", alpha=0.25)
     _annotate_bars(axis, bars, values, value_format=value_format)
+    figure.tight_layout()
+    figure.savefig(output_path, dpi=180)
+    plt.close(figure)
+    return output_path
+
+
+def _category_quality_grouped_plot(
+    *,
+    frame: pd.DataFrame,
+    value_field: str,
+    ylabel: str,
+    title: str,
+    output_path: Path,
+) -> Path:
+    if frame.empty or value_field not in frame.columns:
+        _empty_plot(title=title, message="No category metrics available", output_path=output_path)
+        return output_path
+
+    plot_frame = frame.dropna(subset=[value_field]).copy()
+    if plot_frame.empty:
+        _empty_plot(title=title, message=f"No {value_field} values available", output_path=output_path)
+        return output_path
+
+    categories = sorted(plot_frame["category"].astype(str).unique())
+    model_labels = _ordered_model_labels(plot_frame)
+    pivot = (
+        plot_frame.pivot_table(
+            index="category",
+            columns="model_label",
+            values=value_field,
+            aggfunc="first",
+        )
+        .reindex(index=categories, columns=model_labels)
+        .astype(float)
+    )
+
+    figure_width = max(11.0, len(categories) * 1.3)
+    figure, axis = plt.subplots(figsize=(figure_width, 6.2))
+    x_positions = list(range(len(categories)))
+    width = min(0.8 / max(len(model_labels), 1), 0.24)
+    start_offset = -width * (len(model_labels) - 1) / 2
+
+    colors = plt.get_cmap("tab10").colors
+    for index, model_label in enumerate(model_labels):
+        values = [_float_or_nan(value) for value in pivot[model_label].tolist()]
+        positions = [x + start_offset + index * width for x in x_positions]
+        bars = axis.bar(
+            positions,
+            values,
+            width=width,
+            label=model_label,
+            color=colors[index % len(colors)],
+        )
+        _annotate_bars(axis, bars, values, value_format="{:.2f}")
+
+    axis.set_xticks(x_positions)
+    axis.set_xticklabels(categories, rotation=30, ha="right")
+    axis.set_ylabel(ylabel)
+    axis.set_ylim(0, 1.08)
+    axis.set_title(title)
+    axis.grid(axis="y", alpha=0.25)
+    axis.legend(ncols=min(len(model_labels), 3))
     figure.tight_layout()
     figure.savefig(output_path, dpi=180)
     plt.close(figure)
@@ -358,6 +487,8 @@ def _bar_colors(values: list[float], *, higher_is_better: bool) -> list[str]:
 
 def _annotate_bars(axis: Any, bars: Any, values: list[float], *, value_format: str) -> None:
     for bar, value in zip(bars, values, strict=True):
+        if pd.isna(value):
+            continue
         axis.text(
             bar.get_x() + bar.get_width() / 2,
             value,
@@ -366,6 +497,24 @@ def _annotate_bars(axis: Any, bars: Any, values: list[float], *, value_format: s
             va="bottom",
             fontsize=9,
         )
+
+
+def _empty_plot(*, title: str, message: str, output_path: Path) -> None:
+    figure, axis = plt.subplots(figsize=(10, 5.5))
+    axis.set_title(title)
+    axis.text(0.5, 0.5, message, ha="center", va="center", transform=axis.transAxes)
+    axis.set_axis_off()
+    figure.tight_layout()
+    figure.savefig(output_path, dpi=180)
+    plt.close(figure)
+
+
+def _ordered_model_labels(frame: pd.DataFrame) -> list[str]:
+    labels: list[str] = []
+    for value in frame["model_label"].astype(str).tolist():
+        if value not in labels:
+            labels.append(value)
+    return labels
 
 
 def _float_or_none(value: Any) -> float | None:
