@@ -17,3 +17,5 @@ data/processed/rendered/
 data/runs/
 data/raw/
 data/processed/
+
+notebooks/__marimo__/

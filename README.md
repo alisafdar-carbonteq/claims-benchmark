@@ -291,10 +291,82 @@ Current plots:
 uv run python scripts/generate_comparison_plots.py --overwrite
 ```
 
+## Explore Data With marimo
+
+Use the marimo notebook as an AI-first analysis workspace across selected parts
+of `data/`. It only loads the directories you select and exposes clean DataFrames;
+it intentionally avoids prebuilt analysis cells so you can ask marimo AI to create
+the exact plots or tables you need.
+
+```bash
+uv sync --group dev
+uv run marimo edit notebooks/data_explorer.py
+```
+
+Use an explicit data root if needed:
+
+```bash
+uv run marimo edit notebooks/data_explorer.py -- --root-dir data
+```
+
+Run it as a read-only app:
+
+```bash
+uv run marimo run notebooks/data_explorer.py -- --root-dir data
+```
+
+The notebook exposes these DataFrames for manual analysis or marimo AI prompts:
+
+- `files_df`
+- `runs_df`
+- `global_df`
+- `category_df`
+- `sample_df`
+- `predictions_df`
+- `datasets_df`
+- `raw_files_df`
+- `joined_df`
+
+Configure marimo AI with your Google AI Studio key in your user-level marimo
+configuration, not in this repo:
+
+```bash
+uv run marimo config show
+```
+
+In the printed `marimo.toml`, add:
+
+```toml
+[ai.models]
+chat_model = "google/gemini-2.5-pro"
+edit_model = "google/gemini-2.5-pro"
+
+[ai.google]
+api_key = "AI..."
+```
+
+Then open the notebook, select the run/processed/raw directories to load, and ask
+marimo AI to create cells using loaded variables. Examples:
+
+```text
+Using @sample_df and @predictions_df, compare invalid schema rate by model and category.
+```
+
+```text
+Using @category_df, create a grouped bar chart of key_f1 by category and model.
+```
+
+```text
+Using @joined_df, find documents where Qianfan has higher key_f1 than GLM but lower value_similarity_score.
+```
+
+```text
+Using @datasets_df and @raw_files_df, verify that every processed sample has rendered images and a matching raw PDF.
+```
+
 ## Recompute Metrics
 
 ```bash
 uv run python scripts/run_quality.py data/runs/<run_id>/predictions.jsonl data/runs/<run_id>
 uv run python scripts/run_latency.py data/runs/<run_id>/sample_metrics.jsonl data/runs/<run_id>/latency_metrics.json
 ```
-
