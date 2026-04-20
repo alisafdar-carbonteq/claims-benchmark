@@ -19,3 +19,7 @@ data/raw/
 data/processed/
 
 src/claimbench/report_templates/__marimo__
+.claimbench-review/
+apps/prediction-review/node_modules/
+apps/prediction-review/dist/
+apps/prediction-review/*.tsbuildinfo

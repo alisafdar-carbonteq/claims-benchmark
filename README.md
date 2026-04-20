@@ -2,6 +2,36 @@
 
 Local benchmark runner for medical claim extraction models served through Runpod/vLLM or Google Gemini API backends.
 
+## Interpreting Benchmark Metrics
+
+ClaimBench evaluates each model as a structured medical-claim extraction system. A good model must return valid JSON, follow the claim schema, populate the correct fields, extract accurate values, avoid inventing values for fields that should be null, and remain practical in latency and cost.
+
+No single metric tells the full story, so metrics should be read together:
+
+| Metric | What it tells you |
+|---|---|
+| `json_valid` | Whether the model returned parseable JSON. |
+| `schema_valid` | Whether the JSON matches the required Claim schema. |
+| `key_precision` | Of the fields the model filled, how many should have been filled. Low precision means overfilling or hallucinated fields. |
+| `key_recall` | Of the fields that should have been filled, how many the model found. Low recall means missing expected claim data. |
+| `key_f1` | Balanced structure score between precision and recall. This is the best single metric for field completeness. |
+| `value_similarity_score` | For fields present in both prediction and ground truth, how many values were correct after normalization. Missing fields are penalized by recall, not value similarity. |
+| `null_hallucination_rate` | How often the model filled a field that should have been null. Lower is better. |
+| `null_specificity` | How often the model correctly left expected-null fields null. Higher is better. |
+
+`value_similarity_score` only evaluates matched populated fields. For example, if the ground truth has `middleName = "ALI"` and the model returns `null`, value similarity is not directly reduced because there is no matched value to compare. Instead, `key_recall` goes down because the model missed an expected field.
+
+Macro scores in `global_metrics.json` first average results within each document category, then average across categories. This prevents large categories like CMS-1500 or CMS-1450 from hiding performance on smaller categories.
+
+A practical reading order is:
+
+1. Check `json_valid` and `schema_valid` first.
+2. Use `key_f1` to judge structural completeness.
+3. Split into `key_precision` and `key_recall` to see overfilling vs missing fields.
+4. Use `value_similarity_score` to judge value correctness.
+5. Use `null_specificity` and `null_hallucination_rate` to judge whether the model invents missing values.
+6. Compare latency p50/p95 and cost to decide whether the model is practical to run.
+
 ## Setup
 
 ```bash
@@ -347,6 +377,24 @@ Open the generated report (Read Mode):
 ```bash
 uv run marimo run data/runs/sample-b-prompt-v0-metrics/analysis_report.py
 ```
+
+## Prediction Review App
+
+Run the local API:
+
+```bash
+uv run python scripts/run_prediction_review_app.py
+```
+
+Run the React UI in another terminal:
+
+```bash
+cd apps/prediction-review
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. The app lets you select a run suite, model variant, document class, and document; it loads the original PDF, recomputes the prompt from current prompt files, shows read-only ground truth, and lets you manually save edited prompt/prediction review records under `.claimbench-review/`. Benchmark artifacts are not modified.
 
 ## Recompute Metrics
 
