@@ -26,8 +26,9 @@ from claimbench.adapters.observability.vllm_metrics import (
     summarize_client_latency,
     summarize_server_latency,
 )
-from claimbench.adapters.scoring.aggregates import aggregate_sample_metrics
+from claimbench.adapters.scoring.aggregates import NULL_FIELD_METRIC_COLUMNS, aggregate_sample_metrics
 from claimbench.adapters.scoring.quality import score_prediction
+from claimbench.config.run_suites import resolve_runs_suite_dir
 from claimbench.config.settings import Settings
 from claimbench.use_cases.generate_plots import generate_plots
 from claimbench.utils.jsonl import append_jsonl
@@ -48,6 +49,7 @@ def run_benchmark(
     *,
     dataset_path: Path | str | None = None,
     run_dir: Path | str | None = None,
+    runs_suite: Path | str | None = None,
     limit: int | None = None,
 ) -> Path:
     backend = _normalized_backend(settings)
@@ -62,6 +64,7 @@ def run_benchmark(
             started_at,
             model_name=settings.model_name,
             dataset_label=dataset_label,
+            runs_suite=runs_suite or settings.runs_suite,
         )
     )
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -168,6 +171,10 @@ def run_benchmark(
     ended_at = datetime.now(timezone.utc)
     aggregation = aggregate_sample_metrics(sample_metrics)
     pd.DataFrame(aggregation.category_rows).to_csv(output_dir / "category_metrics.csv", index=False)
+    pd.DataFrame(
+        aggregation.null_field_rows,
+        columns=NULL_FIELD_METRIC_COLUMNS,
+    ).to_csv(output_dir / "null_field_metrics.csv", index=False)
     _write_json(output_dir / "global_metrics.json", aggregation.global_metrics)
     _write_json(
         output_dir / "parsed_predictions.json",
@@ -349,6 +356,8 @@ def _run_config(
         if _qianfan_thinking_active(settings):
             config["qianfan_thinking_mode"] = settings.qianfan_thinking_mode
             config["qianfan_thinking_active"] = True
+        if "gemma" in settings.model_name.lower():
+            config["gemma_thinking_mode"] = settings.gemma_thinking_mode
     elif backend == GOOGLE_GEMINI_BACKEND:
         config["gemini_thinking_level"] = settings.gemini_thinking_level
         config["gemini_media_resolution"] = settings.gemini_media_resolution
@@ -369,6 +378,7 @@ def _default_run_dir(
     *,
     model_name: str,
     dataset_label: str,
+    runs_suite: Path | str | None = None,
 ) -> Path:
     run_id = "_".join(
         (
@@ -377,7 +387,8 @@ def _default_run_dir(
             started_at.strftime("%Y%m%d_%H%M%S"),
         )
     )
-    return Path(data_root) / "runs" / run_id
+    suite_dir = resolve_runs_suite_dir(data_root, runs_suite, default_suite=dataset_label)
+    return suite_dir / run_id
 
 
 def _slugify_run_part(value: str) -> str:

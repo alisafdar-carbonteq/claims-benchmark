@@ -21,12 +21,14 @@ class Settings(BaseSettings):
     raw_data_root: str = "data/raw/sample-b"
     data_root: str = "data"
     processed_dataset_path: str = "data/processed/sample-b/dataset.jsonl"
+    runs_suite: str = ""
 
     render_dpi: int = 200
     request_timeout_seconds: float = 180.0
 
     use_vllm_json_guardrail: bool = False
     qianfan_thinking_mode: bool = False
+    gemma_thinking_mode: bool = False
     temperature: float = 0.0
     max_tokens: int = 4096
 

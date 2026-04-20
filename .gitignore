@@ -18,4 +18,4 @@ data/runs/
 data/raw/
 data/processed/
 
-notebooks/__marimo__/
+src/claimbench/report_templates/__marimo__

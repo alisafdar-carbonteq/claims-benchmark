@@ -8,6 +8,7 @@ import pytest
 
 from claimbench.use_cases.data_explorer import (
     discover_selectable_directories,
+    load_comparison_analysis_bundle,
     load_data_explorer_bundle,
     resolve_data_root,
     resolve_selected_dirs,
@@ -90,6 +91,85 @@ def test_loads_run_artifacts_processed_dataset_and_raw_inventory(tmp_path: Path)
     assert bundle.datasets_df["image_count"].tolist() == [1]
     assert set(bundle.raw_files_df["suffix"]) == {".pdf", ".csv"}
     assert bundle.joined_df["raw_text"].tolist() == ['{"vendor": null}']
+
+
+def test_load_comparison_analysis_bundle_aligns_with_comparison_frame(tmp_path: Path) -> None:
+    from claimbench.use_cases.generate_comparison_plots import (
+        comparison_frame,
+        discover_complete_runs,
+        select_latest_runs_by_variant,
+    )
+
+    run_dir = tmp_path / "data" / "runs" / "model-a_sample-b_20260101_000000"
+    run_dir.mkdir(parents=True)
+    _write_run(run_dir)
+    _patch_latency_json(run_dir)
+
+    bundle = load_comparison_analysis_bundle("data", repo_root=tmp_path)
+    assert bundle.runs_dir == (tmp_path / "data" / "runs").resolve()
+
+    expected = comparison_frame(
+        select_latest_runs_by_variant(discover_complete_runs(bundle.runs_dir)))
+    pd = __import__("pandas")
+    pd.testing.assert_frame_equal(bundle.comparison_runs_df, expected)
+    assert "variant_label" in bundle.comparison_runs_df.columns
+    assert not bundle.comparison_category_df.empty
+    assert "latency_s" in bundle.comparison_latency_category_df.columns
+    assert "server_ttft_p50" in bundle.comparison_latency_detail_df.columns
+    assert "e2e_latency_p95" in bundle.comparison_category_e2e_quantiles_df.columns
+
+
+def _patch_latency_json(run_dir: Path) -> None:
+    """``generate_comparison_plots`` requires latency quantiles in ``latency_metrics.json``."""
+    _write_json(
+        run_dir / "latency_metrics.json",
+        {
+            "latency_mode": "openai_vllm_server_metrics",
+            "server_e2e_latency_s": {
+                "count": 1,
+                "mean": 3.0,
+                "p50": 2.0,
+                "p90": 4.0,
+                "p95": 5.0,
+            },
+            "client_e2e_latency_s": {
+                "count": 1,
+                "mean": 4.0,
+                "p50": 3.0,
+                "p90": 5.0,
+                "p95": 6.0,
+            },
+            "server_ttft_s": {
+                "count": 1,
+                "mean": 0.5,
+                "p50": 0.4,
+                "p90": 0.8,
+                "p95": 1.0,
+            },
+            "server_queue_s": {
+                "count": 1,
+                "mean": 0.001,
+                "p50": 0.0001,
+                "p90": 0.0002,
+                "p95": 0.0003,
+            },
+        },
+    )
+    _write_jsonl(
+        run_dir / "sample_metrics.jsonl",
+        [
+            {
+                "sample_id": "cms-1500_doc1",
+                "category": "cms-1500",
+                "json_valid": True,
+                "schema_valid": True,
+                "key_f1": 0.8,
+                "value_similarity_score": 0.6,
+                "server_e2e_latency_s": 2.5,
+                "client_e2e_latency_s": 3.0,
+            }
+        ],
+    )
 
 
 def test_missing_optional_files_return_empty_frames(tmp_path: Path) -> None:

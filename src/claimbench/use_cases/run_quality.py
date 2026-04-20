@@ -6,7 +6,7 @@ from typing import Any
 import pandas as pd
 
 from claimbench.adapters.inference.response_parser import parse_model_response
-from claimbench.adapters.scoring.aggregates import aggregate_sample_metrics
+from claimbench.adapters.scoring.aggregates import NULL_FIELD_METRIC_COLUMNS, aggregate_sample_metrics
 from claimbench.adapters.scoring.quality import score_prediction
 from claimbench.utils.jsonl import append_jsonl, read_jsonl
 
@@ -54,6 +54,10 @@ def evaluate_prediction_file(
 
     aggregation = aggregate_sample_metrics(sample_metrics)
     pd.DataFrame(aggregation.category_rows).to_csv(output / "category_metrics.csv", index=False)
+    pd.DataFrame(
+        aggregation.null_field_rows,
+        columns=NULL_FIELD_METRIC_COLUMNS,
+    ).to_csv(output / "null_field_metrics.csv", index=False)
     (output / "global_metrics.json").write_text(
         __import__("json").dumps(aggregation.global_metrics, indent=2),
         encoding="utf-8",

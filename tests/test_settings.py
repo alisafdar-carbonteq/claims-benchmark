@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -139,7 +140,24 @@ def test_default_run_dir_includes_time_model_and_dataset() -> None:
         started_at,
         model_name="PaddlePaddle/PaddleOCR-VL-1.5",
         dataset_label="sample-a",
-    ).as_posix() == "data/runs/paddlepaddle-paddleocr-vl-1-5_sample-a_20260414_010203"
+    ) == Path(
+        "data/runs/sample-a/paddlepaddle-paddleocr-vl-1-5_sample-a_20260414_010203"
+    ).resolve()
+
+
+def test_default_run_dir_uses_explicit_run_suite() -> None:
+    started_at = datetime(2026, 4, 14, 1, 2, 3, tzinfo=timezone.utc)
+
+    assert _default_run_dir(
+        "data",
+        started_at,
+        model_name="zai-org/GLM-OCR",
+        dataset_label="sample-b",
+        runs_suite="sample-b-prompt-v1-null-metrics",
+    ) == Path(
+        "data/runs/sample-b-prompt-v1-null-metrics/"
+        "zai-org-glm-ocr_sample-b_20260414_010203"
+    ).resolve()
 
 
 def test_dataset_label_uses_named_sample_parent() -> None:

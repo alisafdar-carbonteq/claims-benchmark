@@ -18,6 +18,7 @@ RUN_ARTIFACT_FILES = frozenset(
         "latency_metrics.json",
         "cost_metrics.json",
         "category_metrics.csv",
+        "null_field_metrics.csv",
         "sample_metrics.jsonl",
         "predictions.jsonl",
         "parsed_predictions.json",
@@ -58,6 +59,19 @@ class DataExplorerBundle:
     datasets_df: pd.DataFrame
     raw_files_df: pd.DataFrame
     joined_df: pd.DataFrame
+
+
+@dataclass(frozen=True)
+class ComparisonExplorerBundle:
+    """DataFrames aligned with ``generate_comparison_plots`` (latest run per variant)."""
+
+    root_dir: Path
+    runs_dir: Path
+    comparison_runs_df: pd.DataFrame
+    comparison_category_df: pd.DataFrame
+    comparison_latency_category_df: pd.DataFrame
+    comparison_latency_detail_df: pd.DataFrame
+    comparison_category_e2e_quantiles_df: pd.DataFrame
 
 
 def resolve_data_root(
@@ -177,6 +191,62 @@ def load_data_explorer_bundle(
     )
 
 
+def load_comparison_analysis_bundle(
+    root_dir: Path | str = "data",
+    *,
+    runs_subdir: str = "runs",
+    repo_root: Path | str | None = None,
+    allow_outside_data: bool = False,
+) -> ComparisonExplorerBundle:
+    """Load the same tabular inputs used by ``generate_comparison_plots``.
+
+    Scans ``<root>/<runs_subdir>/*/`` for complete benchmark runs (``run_config.json``,
+    ``global_metrics.json``, ``latency_metrics.json``, ``cost_metrics.json``), keeps the
+    newest run per configuration variant (see ``select_latest_runs_by_variant``), and
+    returns three DataFrames:
+
+    - ``comparison_runs_df``: global macro quality, latency quantiles, cost (one row per variant).
+    - ``comparison_category_df``: per-category quality from ``category_metrics.csv`` when present.
+    - ``comparison_latency_category_df``: mean latency per category from ``sample_metrics.jsonl``
+      (server E2E for vLLM, client E2E for Gemini), matching the comparison script.
+    - ``comparison_latency_detail_df``: per-variant p50/p90/p95 from ``latency_metrics.json``
+      (``server_e2e_*``, ``server_ttft_*``, ``server_queue_*``, ``client_e2e_*``).
+    - ``comparison_category_e2e_quantiles_df``: per (variant, category) p50/p90/p95 of the
+      benchmark E2E column (server for vLLM, client for Gemini).
+    """
+    root = resolve_data_root(
+        root_dir,
+        repo_root=repo_root,
+        allow_outside_data=allow_outside_data,
+    )
+    runs_path = (root / runs_subdir).resolve(strict=False)
+    if not runs_path.is_dir():
+        empty = _dataframe([])
+        return ComparisonExplorerBundle(root, runs_path, empty, empty, empty, empty, empty)
+
+    from claimbench.use_cases.generate_comparison_plots import (
+        comparison_category_e2e_quantiles_frame,
+        comparison_category_frame,
+        comparison_category_latency_frame,
+        comparison_frame,
+        comparison_latency_metrics_detail_frame,
+        discover_complete_runs,
+        select_latest_runs_by_variant,
+    )
+
+    completed = discover_complete_runs(runs_path)
+    selected = select_latest_runs_by_variant(completed)
+    return ComparisonExplorerBundle(
+        root_dir=root,
+        runs_dir=runs_path,
+        comparison_runs_df=comparison_frame(selected),
+        comparison_category_df=comparison_category_frame(selected),
+        comparison_latency_category_df=comparison_category_latency_frame(selected),
+        comparison_latency_detail_df=comparison_latency_metrics_detail_frame(selected),
+        comparison_category_e2e_quantiles_df=comparison_category_e2e_quantiles_frame(selected),
+    )
+
+
 def build_files_frame(root_dir: Path | str, selected_dirs: Iterable[Path | str]) -> pd.DataFrame:
     root = Path(root_dir).resolve(strict=False)
     selections = resolve_selected_dirs(root, selected_dirs)
@@ -222,6 +292,8 @@ def _runs_frame(root: Path, run_dirs: list[Path]) -> pd.DataFrame:
                 "key_recall": overall.get("key_recall"),
                 "key_f1": overall.get("key_f1"),
                 "value_similarity_score": overall.get("value_similarity_score"),
+                "null_hallucination_rate": overall.get("null_hallucination_rate"),
+                "null_specificity": overall.get("null_specificity"),
                 "cost_per_doc": cost_metrics.get("cost_per_doc"),
                 "latency_mode": latency_metrics.get("latency_mode"),
                 "has_predictions": (run_dir / "predictions.jsonl").exists(),

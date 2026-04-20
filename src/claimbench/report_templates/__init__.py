@@ -1,0 +1,1 @@
+"""Bundled marimo report templates."""

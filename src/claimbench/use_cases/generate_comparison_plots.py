@@ -18,7 +18,16 @@ QUALITY_FIELDS = (
     ("key_recall", "Key Recall"),
     ("key_f1", "Key F1"),
     ("value_similarity_score", "Value Similarity"),
+    ("null_hallucination_rate", "Null Hallucination Rate"),
+    ("null_specificity", "Null Specificity"),
 )
+REQUIRED_QUALITY_FIELDS = (
+    "key_precision",
+    "key_recall",
+    "key_f1",
+    "value_similarity_score",
+)
+LOWER_IS_BETTER_FIELDS = {"null_hallucination_rate"}
 LATENCY_QUANTILES = ("p50", "p90", "p95")
 REQUIRED_RUN_FILES = (
     "run_config.json",
@@ -33,15 +42,23 @@ OUTPUT_FILES = (
     "quality_key_recall.png",
     "quality_key_f1.png",
     "quality_value_similarity_score.png",
+    "quality_null_hallucination_rate.png",
+    "quality_null_specificity.png",
     "quality_global_summary.png",
     "quality_by_category_key_precision.png",
     "quality_by_category_key_recall.png",
     "quality_by_category_key_f1.png",
     "quality_by_category_value_similarity_score.png",
-    "latency_e2e_p50_p90_p95.png",
+    "quality_by_category_null_hallucination_rate.png",
+    "quality_by_category_null_specificity.png",
+    "latency_p50_p90_p95.png",
+    "latency_by_category.png",
     "cost_per_doc.png",
 )
-LEGACY_OUTPUT_FILES = ("latency_ttft_p50_p90_p95.png",)
+LEGACY_OUTPUT_FILES = (
+    "latency_ttft_p50_p90_p95.png",
+    "latency_e2e_p50_p90_p95.png",
+)
 MODEL_LABELS = {
     "zai-org/GLM-OCR": "GLM-OCR",
     "baidu/Qianfan-OCR": "Qianfan-OCR",
@@ -65,7 +82,7 @@ def generate_comparison_plots(
     output_dir: Path | str = "data/runs/comparison_plots",
     overwrite: bool = False,
 ) -> list[Path]:
-    runs = select_latest_runs_by_model(discover_complete_runs(Path(runs_dir)))
+    runs = select_latest_runs_by_variant(discover_complete_runs(Path(runs_dir)))
     if not runs:
         raise ValueError(f"No complete benchmark runs found in {runs_dir}")
 
@@ -78,17 +95,19 @@ def generate_comparison_plots(
     category_frame = comparison_category_frame(runs)
     category_summary_path = output / "category_comparison_summary.csv"
     category_frame.to_csv(category_summary_path, index=False)
+    latency_category_frame = comparison_category_latency_frame(runs)
 
     saved = [summary_path, category_summary_path]
     for field, label in QUALITY_FIELDS:
         saved.append(
             _single_metric_bar_plot(
                 frame=frame,
+                label_column="variant_label",
                 value_field=field,
                 ylabel="Global macro score",
                 title=f"Global Macro {label}",
                 output_path=output / f"quality_{field}.png",
-                higher_is_better=True,
+                higher_is_better=field not in LOWER_IS_BETTER_FIELDS,
                 y_limit=(0.0, 1.0),
                 value_format="{:.3f}",
             )
@@ -103,19 +122,29 @@ def generate_comparison_plots(
                 ylabel="Category macro score",
                 title=f"{label} by Category",
                 output_path=output / f"quality_by_category_{field}.png",
+                ordered_labels=_ordered_variant_labels(runs),
             )
         )
     saved.append(
         _latency_grouped_plot(
             frame=frame,
+            label_column="variant_label",
             metric_prefix="e2e_latency",
-            title="E2E Latency",
-            output_path=output / "latency_e2e_p50_p90_p95.png",
+            title="Latency",
+            output_path=output / "latency_p50_p90_p95.png",
+        )
+    )
+    saved.append(
+        _category_latency_grouped_plot(
+            frame=latency_category_frame,
+            ordered_labels=_ordered_variant_labels(runs),
+            output_path=output / "latency_by_category.png",
         )
     )
     saved.append(
         _single_metric_bar_plot(
             frame=frame,
+            label_column="variant_label",
             value_field="cost_per_doc",
             ylabel="USD / doc",
             title="Cost Per Document",
@@ -154,14 +183,97 @@ def discover_complete_runs(runs_dir: Path) -> list[CompletedRun]:
     return complete_runs
 
 
-def select_latest_runs_by_model(runs: list[CompletedRun]) -> list[CompletedRun]:
+def run_variant_key(run: CompletedRun) -> str:
+    """Stable key for a benchmark configuration (model + dataset + toggles)."""
+    cfg = run.run_config
+    dataset = str(cfg.get("dataset", "")).strip()
+    model = str(cfg.get("model_name", ""))
+    backend = _backend(run)
+    parts: list[str] = [dataset, model, backend]
+    model_lower = model.lower()
+
+    if backend == "google_gemini":
+        level = str(cfg.get("gemini_thinking_level", "medium")).strip().lower()
+        parts.append(f"think-{level}")
+    elif backend == "openai_vllm":
+        if "qianfan" in model_lower:
+            if cfg.get("qianfan_thinking_active") or cfg.get("qianfan_thinking_mode"):
+                parts.append("thinking")
+            else:
+                parts.append("no-thinking")
+        elif "gemma" in model_lower:
+            gm = cfg.get("gemma_thinking_mode")
+            if gm is True:
+                parts.append("thinking")
+            elif gm is False:
+                parts.append("no-thinking")
+    return "|".join(parts)
+
+
+def variant_label(run: CompletedRun) -> str:
+    """Human-readable label for charts (includes thinking / Gemini level when known)."""
+    cfg = run.run_config
+    model_name = str(cfg["model_name"])
+    base = _model_label(model_name)
+    backend = _backend(run)
+    model_lower = model_name.lower()
+
+    if backend == "google_gemini":
+        level = str(cfg.get("gemini_thinking_level", "medium")).strip().lower()
+        return f"{base} (think {level})"
+
+    if "qianfan" in model_lower:
+        if cfg.get("qianfan_thinking_active") or cfg.get("qianfan_thinking_mode"):
+            return f"{base} (thinking)"
+        return f"{base} (no thinking)"
+
+    if "gemma" in model_lower:
+        gm = cfg.get("gemma_thinking_mode")
+        if gm is True:
+            return f"{base} (thinking)"
+        if gm is False:
+            return f"{base} (no thinking)"
+
+    return base
+
+
+def _variant_sort_key(run: CompletedRun) -> tuple:
+    """Order variants: GLM, Gemma, Qianfan, Gemini, then others; then by label."""
+    model = str(run.run_config.get("model_name", "")).lower()
+    backend = _backend(run)
+    label = variant_label(run).lower()
+
+    if "glm-ocr" in model or model.startswith("zai-org/"):
+        bucket = 0
+    elif "gemma" in model:
+        bucket = 1
+    elif "qianfan" in model:
+        bucket = 2
+    elif backend == "google_gemini" or "gemini" in model:
+        bucket = 3
+    else:
+        bucket = 4
+    return (bucket, model, label)
+
+
+def select_latest_runs_by_variant(runs: list[CompletedRun]) -> list[CompletedRun]:
+    """Keep the newest run per configuration variant (not only per model name)."""
     latest: dict[str, CompletedRun] = {}
     for run in runs:
-        model_name = str(run.run_config["model_name"])
-        current = latest.get(model_name)
+        key = run_variant_key(run)
+        current = latest.get(key)
         if current is None or run.run_id > current.run_id:
-            latest[model_name] = run
-    return sorted(latest.values(), key=lambda run: run.run_id)
+            latest[key] = run
+    return sorted(latest.values(), key=_variant_sort_key)
+
+
+def select_latest_runs_by_model(runs: list[CompletedRun]) -> list[CompletedRun]:
+    """Deprecated: use select_latest_runs_by_variant (same implementation)."""
+    return select_latest_runs_by_variant(runs)
+
+
+def _ordered_variant_labels(runs: list[CompletedRun]) -> list[str]:
+    return [variant_label(run) for run in runs]
 
 
 def comparison_frame(runs: list[CompletedRun]) -> pd.DataFrame:
@@ -178,21 +290,100 @@ def comparison_category_frame(runs: list[CompletedRun]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def comparison_category_latency_frame(runs: list[CompletedRun]) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    for run in runs:
+        rows.extend(_comparison_category_latency_rows(run))
+    return pd.DataFrame(rows)
+
+
+def _latency_json_quantiles(metrics: dict[str, Any], key: str) -> dict[str, float | None]:
+    block = metrics.get(key)
+    if not isinstance(block, dict):
+        return {quantile: None for quantile in LATENCY_QUANTILES}
+    return {quantile: _float_or_none(block.get(quantile)) for quantile in LATENCY_QUANTILES}
+
+
+def comparison_latency_metrics_detail_frame(runs: list[CompletedRun]) -> pd.DataFrame:
+    """Per-variant quantiles from each run's ``latency_metrics.json`` (server + client blocks)."""
+    rows: list[dict[str, Any]] = []
+    for run in runs:
+        lm = run.latency_metrics
+        vl = variant_label(run)
+        backend = _backend(run)
+        se = _latency_json_quantiles(lm, "server_e2e_latency_s")
+        st = _latency_json_quantiles(lm, "server_ttft_s")
+        sq = _latency_json_quantiles(lm, "server_queue_s")
+        ce = _latency_json_quantiles(lm, "client_e2e_latency_s")
+        row: dict[str, Any] = {
+            "run_id": run.run_id,
+            "variant_label": vl,
+            "backend": backend,
+            "model_name": str(run.run_config["model_name"]),
+        }
+        for quantile in LATENCY_QUANTILES:
+            row[f"server_e2e_{quantile}"] = se[quantile]
+            row[f"server_ttft_{quantile}"] = st[quantile]
+            row[f"server_queue_{quantile}"] = sq[quantile]
+            row[f"client_e2e_{quantile}"] = ce[quantile]
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def comparison_category_e2e_quantiles_frame(runs: list[CompletedRun]) -> pd.DataFrame:
+    """Per (variant, category) p50/p90/p95 of the benchmark E2E latency column.
+
+    Uses ``server_e2e_latency_s`` for ``openai_vllm`` and ``client_e2e_latency_s`` for
+    ``google_gemini`` (with the same client fallback as category mean latency when server
+    is missing).
+    """
+    rows: list[dict[str, Any]] = []
+    for run in runs:
+        frame = _load_sample_metrics_jsonl(run.run_dir)
+        if frame is None or frame.empty or "category" not in frame.columns:
+            continue
+        backend = _backend(run)
+        primary = "client_e2e_latency_s" if backend == "google_gemini" else "server_e2e_latency_s"
+        fallback = "client_e2e_latency_s"
+        if primary not in frame.columns:
+            continue
+        vl = variant_label(run)
+        for category, group in frame.groupby(frame["category"].astype(str), sort=False):
+            series = group[primary].dropna()
+            if series.empty and fallback in group.columns and primary != fallback:
+                series = group[fallback].dropna()
+            if series.empty:
+                continue
+            rows.append(
+                {
+                    "variant_label": vl,
+                    "backend": backend,
+                    "model_name": str(run.run_config["model_name"]),
+                    "category": str(category),
+                    "e2e_latency_p50": float(series.quantile(0.5)),
+                    "e2e_latency_p90": float(series.quantile(0.9)),
+                    "e2e_latency_p95": float(series.quantile(0.95)),
+                    "e2e_latency_kind": "client_e2e" if backend == "google_gemini" else "server_e2e",
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 def comparison_warnings(frame: pd.DataFrame) -> list[str]:
     warnings: list[str] = []
     required_fields = [
-        *(field for field, _label in QUALITY_FIELDS),
+        *REQUIRED_QUALITY_FIELDS,
         "e2e_latency_p50",
         "e2e_latency_p90",
         "e2e_latency_p95",
         "cost_per_doc",
     ]
     for row in frame.to_dict("records"):
-        model_label = row.get("model_label") or row.get("model_name")
+        label = row.get("variant_label") or row.get("model_label") or row.get("model_name")
         run_id = row.get("run_id")
         for field in required_fields:
             if pd.isna(row.get(field)):
-                warnings.append(f"{model_label} ({run_id}) is missing {field}")
+                warnings.append(f"{label} ({run_id}) is missing {field}")
     return warnings
 
 
@@ -207,6 +398,8 @@ def _comparison_row(run: CompletedRun) -> dict[str, Any]:
         "run_dir": str(run.run_dir),
         "model_name": model_name,
         "model_label": _model_label(model_name),
+        "variant_key": run_variant_key(run),
+        "variant_label": variant_label(run),
         "backend": backend,
         "e2e_latency_source": e2e_source,
         "cost_per_doc": _float_or_none(run.cost_metrics.get("cost_per_doc")),
@@ -236,6 +429,8 @@ def _comparison_category_rows(run: CompletedRun) -> list[dict[str, Any]]:
             "run_dir": str(run.run_dir),
             "model_name": model_name,
             "model_label": _model_label(model_name),
+            "variant_key": run_variant_key(run),
+            "variant_label": variant_label(run),
             "backend": _backend(run),
             "category": category,
             "doc_count": _float_or_none(source.get("doc_count")),
@@ -243,6 +438,39 @@ def _comparison_category_rows(run: CompletedRun) -> list[dict[str, Any]]:
         for field, _label in QUALITY_FIELDS:
             row[field] = _float_or_none(source.get(field))
         rows.append(row)
+    return rows
+
+
+def _comparison_category_latency_rows(run: CompletedRun) -> list[dict[str, Any]]:
+    frame = _load_sample_metrics_jsonl(run.run_dir)
+    if frame is None or frame.empty or "category" not in frame.columns:
+        return []
+
+    backend = _backend(run)
+    primary = "client_e2e_latency_s" if backend == "google_gemini" else "server_e2e_latency_s"
+    fallback = "client_e2e_latency_s"
+    if primary not in frame.columns:
+        return []
+
+    vl = variant_label(run)
+    rows: list[dict[str, Any]] = []
+    for category, group in frame.groupby(frame["category"].astype(str), sort=False):
+        series = group[primary].dropna()
+        if series.empty and fallback in group.columns and primary != fallback:
+            series = group[fallback].dropna()
+        if series.empty:
+            continue
+        rows.append(
+            {
+                "run_id": run.run_id,
+                "variant_key": run_variant_key(run),
+                "variant_label": vl,
+                "model_name": str(run.run_config["model_name"]),
+                "backend": backend,
+                "category": str(category),
+                "latency_s": float(series.mean()),
+            }
+        )
     return rows
 
 
@@ -318,6 +546,20 @@ def _load_category_metrics(run_dir: Path) -> pd.DataFrame | None:
     return frame
 
 
+def _load_sample_metrics_jsonl(run_dir: Path) -> pd.DataFrame | None:
+    path = run_dir / "sample_metrics.jsonl"
+    if not path.exists():
+        return None
+    try:
+        lines = [line for line in path.read_text().splitlines() if line.strip()]
+    except OSError:
+        return None
+    if not lines:
+        return None
+    rows = [orjson.loads(line) for line in lines]
+    return pd.DataFrame(rows)
+
+
 def _prepare_output_dir(output_dir: Path, *, overwrite: bool) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     existing_outputs = [output_dir / filename for filename in OUTPUT_FILES if (output_dir / filename).exists()]
@@ -339,6 +581,7 @@ def _prepare_output_dir(output_dir: Path, *, overwrite: bool) -> None:
 def _single_metric_bar_plot(
     *,
     frame: pd.DataFrame,
+    label_column: str = "variant_label",
     value_field: str,
     ylabel: str,
     title: str,
@@ -348,10 +591,11 @@ def _single_metric_bar_plot(
     y_limit: tuple[float, float] | None = None,
 ) -> Path:
     plot_frame = frame.dropna(subset=[value_field]).copy()
-    figure, axis = plt.subplots(figsize=(10, 5.5))
+    figure, axis = plt.subplots(figsize=(max(10.0, 0.45 * len(plot_frame)), 5.5))
     values = plot_frame[value_field].astype(float).tolist()
     colors = _bar_colors(values, higher_is_better=higher_is_better)
-    bars = axis.bar(plot_frame["model_label"].astype(str), values, color=colors)
+    x_labels = plot_frame[label_column].astype(str).tolist()
+    bars = axis.bar(x_labels, values, color=colors)
     axis.set_ylabel(ylabel)
     axis.set_title(title)
     axis.tick_params(axis="x", rotation=25)
@@ -372,44 +616,53 @@ def _category_quality_grouped_plot(
     ylabel: str,
     title: str,
     output_path: Path,
+    label_column: str = "variant_label",
+    ordered_labels: list[str] | None = None,
 ) -> Path:
     if frame.empty or value_field not in frame.columns:
         _empty_plot(title=title, message="No category metrics available", output_path=output_path)
         return output_path
 
-    plot_frame = frame.dropna(subset=[value_field]).copy()
+    plot_frame = frame.dropna(subset=[value_field, label_column]).copy()
     if plot_frame.empty:
         _empty_plot(title=title, message=f"No {value_field} values available", output_path=output_path)
         return output_path
 
     categories = sorted(plot_frame["category"].astype(str).unique())
-    model_labels = _ordered_model_labels(plot_frame)
+    labels_in_data = sorted(plot_frame[label_column].astype(str).unique())
+    if ordered_labels:
+        bar_labels = [label for label in ordered_labels if label in labels_in_data]
+        if not bar_labels:
+            bar_labels = labels_in_data
+    else:
+        bar_labels = labels_in_data
+
     pivot = (
         plot_frame.pivot_table(
             index="category",
-            columns="model_label",
+            columns=label_column,
             values=value_field,
             aggfunc="first",
         )
-        .reindex(index=categories, columns=model_labels)
+        .reindex(index=categories, columns=bar_labels)
         .astype(float)
     )
 
     figure_width = max(11.0, len(categories) * 1.3)
     figure, axis = plt.subplots(figsize=(figure_width, 6.2))
     x_positions = list(range(len(categories)))
-    width = min(0.8 / max(len(model_labels), 1), 0.24)
-    start_offset = -width * (len(model_labels) - 1) / 2
+    width = min(0.8 / max(len(bar_labels), 1), 0.24)
+    start_offset = -width * (len(bar_labels) - 1) / 2
 
     colors = plt.get_cmap("tab10").colors
-    for index, model_label in enumerate(model_labels):
-        values = [_float_or_nan(value) for value in pivot[model_label].tolist()]
+    for index, bar_label in enumerate(bar_labels):
+        values = [_float_or_nan(value) for value in pivot[bar_label].tolist()]
         positions = [x + start_offset + index * width for x in x_positions]
         bars = axis.bar(
             positions,
             values,
             width=width,
-            label=model_label,
+            label=bar_label,
             color=colors[index % len(colors)],
         )
         _annotate_bars(axis, bars, values, value_format="{:.2f}")
@@ -420,7 +673,72 @@ def _category_quality_grouped_plot(
     axis.set_ylim(0, 1.08)
     axis.set_title(title)
     axis.grid(axis="y", alpha=0.25)
-    axis.legend(ncols=min(len(model_labels), 3))
+    axis.legend(ncols=min(len(bar_labels), 3))
+    figure.tight_layout()
+    figure.savefig(output_path, dpi=180)
+    plt.close(figure)
+    return output_path
+
+
+def _category_latency_grouped_plot(
+    *,
+    frame: pd.DataFrame,
+    ordered_labels: list[str],
+    output_path: Path,
+    label_column: str = "variant_label",
+) -> Path:
+    title = "Latency by Category"
+    if frame.empty or "latency_s" not in frame.columns:
+        _empty_plot(title=title, message="No sample_metrics.jsonl latency data", output_path=output_path)
+        return output_path
+
+    plot_frame = frame.dropna(subset=["latency_s", label_column]).copy()
+    if plot_frame.empty:
+        _empty_plot(title=title, message="No per-category latency values", output_path=output_path)
+        return output_path
+
+    categories = sorted(plot_frame["category"].astype(str).unique())
+    labels_in_data = sorted(plot_frame[label_column].astype(str).unique())
+    bar_labels = [label for label in ordered_labels if label in labels_in_data]
+    if not bar_labels:
+        bar_labels = labels_in_data
+
+    pivot = (
+        plot_frame.pivot_table(
+            index="category",
+            columns=label_column,
+            values="latency_s",
+            aggfunc="first",
+        )
+        .reindex(index=categories, columns=bar_labels)
+        .astype(float)
+    )
+
+    figure_width = max(11.0, len(categories) * 1.35)
+    figure, axis = plt.subplots(figsize=(figure_width, 6.2))
+    x_positions = list(range(len(categories)))
+    width = min(0.8 / max(len(bar_labels), 1), 0.22)
+    start_offset = -width * (len(bar_labels) - 1) / 2
+
+    colors = plt.get_cmap("tab10").colors
+    for index, bar_label in enumerate(bar_labels):
+        values = [_float_or_nan(value) for value in pivot[bar_label].tolist()]
+        positions = [x + start_offset + index * width for x in x_positions]
+        bars = axis.bar(
+            positions,
+            values,
+            width=width,
+            label=bar_label,
+            color=colors[index % len(colors)],
+        )
+        _annotate_bars(axis, bars, values, value_format="{:.2f}")
+
+    axis.set_xticks(x_positions)
+    axis.set_xticklabels(categories, rotation=30, ha="right")
+    axis.set_ylabel("Latency (s)")
+    axis.set_title(title)
+    axis.grid(axis="y", alpha=0.25)
+    axis.legend(ncols=min(len(bar_labels), 3))
     figure.tight_layout()
     figure.savefig(output_path, dpi=180)
     plt.close(figure)
@@ -428,12 +746,18 @@ def _category_quality_grouped_plot(
 
 
 def _quality_summary_plot(frame: pd.DataFrame, output_path: Path) -> Path:
-    labels = frame["model_label"].astype(str).tolist()
+    label_column = "variant_label" if "variant_label" in frame.columns else "model_label"
+    labels = frame[label_column].astype(str).tolist()
     x_positions = list(range(len(labels)))
-    width = 0.18
-    offsets = (-1.5 * width, -0.5 * width, 0.5 * width, 1.5 * width)
-    figure, axis = plt.subplots(figsize=(12, 5.5))
-    for offset, (field, label) in zip(offsets, QUALITY_FIELDS, strict=True):
+    fields = [(field, label) for field, label in QUALITY_FIELDS if field in frame.columns]
+    if not fields:
+        _empty_plot(title="Global Quality Metrics", message="No quality metrics", output_path=output_path)
+        return output_path
+    width = min(0.8 / max(len(fields), 1), 0.18)
+    start_offset = -width * (len(fields) - 1) / 2
+    figure, axis = plt.subplots(figsize=(max(12.0, 0.55 * len(labels)), 5.5))
+    for index, (field, label) in enumerate(fields):
+        offset = start_offset + index * width
         values = [_float_or_nan(value) for value in frame[field].tolist()]
         axis.bar([x + offset for x in x_positions], values, width=width, label=label)
     axis.set_xticks(x_positions)
@@ -452,23 +776,26 @@ def _quality_summary_plot(frame: pd.DataFrame, output_path: Path) -> Path:
 def _latency_grouped_plot(
     *,
     frame: pd.DataFrame,
+    label_column: str = "variant_label",
     metric_prefix: str,
     title: str,
     output_path: Path,
 ) -> Path:
     fields = [f"{metric_prefix}_{quantile}" for quantile in LATENCY_QUANTILES]
     plot_frame = frame.dropna(subset=fields, how="all").copy()
-    labels = plot_frame["model_label"].astype(str).tolist()
+    if label_column not in plot_frame.columns:
+        label_column = "model_label"
+    labels = plot_frame[label_column].astype(str).tolist()
     x_positions = list(range(len(labels)))
     width = 0.24
     offsets = (-width, 0.0, width)
-    figure, axis = plt.subplots(figsize=(11, 5.5))
+    figure, axis = plt.subplots(figsize=(max(11.0, 0.55 * len(labels)), 5.5))
     for offset, quantile, field in zip(offsets, LATENCY_QUANTILES, fields, strict=True):
         values = [_float_or_nan(value) for value in plot_frame[field].tolist()]
         axis.bar([x + offset for x in x_positions], values, width=width, label=quantile)
     axis.set_xticks(x_positions)
     axis.set_xticklabels(labels, rotation=25, ha="right")
-    axis.set_ylabel("seconds")
+    axis.set_ylabel("Latency (s)")
     axis.set_title(title)
     axis.grid(axis="y", alpha=0.25)
     axis.legend()
@@ -507,14 +834,6 @@ def _empty_plot(*, title: str, message: str, output_path: Path) -> None:
     figure.tight_layout()
     figure.savefig(output_path, dpi=180)
     plt.close(figure)
-
-
-def _ordered_model_labels(frame: pd.DataFrame) -> list[str]:
-    labels: list[str] = []
-    for value in frame["model_label"].astype(str).tolist():
-        if value not in labels:
-            labels.append(value)
-    return labels
 
 
 def _float_or_none(value: Any) -> float | None:

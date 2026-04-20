@@ -270,7 +270,29 @@ uv run python scripts/run_benchmark.py --sample sample-b
 
 The benchmark runs sequentially, sends rendered pages plus the category prompt to the configured backend, stores raw predictions, writes readable parsed predictions, validates JSON/schema output, computes quality metrics, computes backend-appropriate latency and cost metrics, and saves plots under `data/runs/<model>_<sample>_<timestamp>/plots`.
 
+By default, new runs are grouped under a run suite for the selected sample:
+
+```text
+data/runs/<sample>/<model>_<sample>_<timestamp>/
+```
+
+Use `CLAIMBENCH_RUNS_SUITE` or `--runs-suite` to group an experiment under a named suite:
+
+```bash
+uv run python scripts/run_benchmark.py \
+  --sample sample-b \
+  --runs-suite sample-b-prompt-v1-null-metrics
+```
+
+This writes under:
+
+```text
+data/runs/sample-b-prompt-v1-null-metrics/<model>_sample-b_<timestamp>/
+```
+
 For `openai_vllm`, latency includes inferred vLLM server metrics from `/metrics` plus client E2E latency. For `google_gemini`, latency includes client E2E latency measured around the streamed response.
+
+Quality metrics include key precision, key recall, key F1, and value similarity. Null-safety metrics are reported separately: `null_hallucination_rate` measures how often a model filled a field that should be null, while `null_specificity` measures how often it correctly left expected-null fields null. Interpret both beside `key_recall` and schema validity because a model can improve abstention by extracting too little.
 
 Prediction artifacts:
 
@@ -282,91 +304,56 @@ Current plots:
 - `key_f1_by_category.png`
 - `value_similarity_by_category.png`
 - `global_quality_metrics.png`
+- `null_hallucination_by_category.png`
+- `null_specificity_by_category.png`
+- `null_safety_metrics.png`
 - `latency_p90_p95.png`
 - `cost_summary.png`
 
 ## Generate Comparison Plots
 
-```bash
-uv run python scripts/generate_comparison_plots.py --overwrite
-```
-
-## Explore Data With marimo
-
-Use the marimo notebook as an AI-first analysis workspace across selected parts
-of `data/`. It only loads the directories you select and exposes clean DataFrames;
-it intentionally avoids prebuilt analysis cells so you can ask marimo AI to create
-the exact plots or tables you need.
+The script scans a run suite, keeps the **latest run per configuration variant** (same model name is not collapsed when thinking mode, Gemini thinking level, or other recorded toggles differ), and writes CSV summaries plus plots under that suite's `comparison_plots/` directory. Global latency uses vLLM **server** E2E quantiles for `openai_vllm` and **client** streaming E2E for `google_gemini`; plots are titled **Latency** only. Per-category latency means `sample_metrics.jsonl` rows grouped by `category` (same server/client rule). Macro quality bars use **variant** labels (for example `Qianfan-OCR (thinking)` vs `(no thinking)`).
 
 ```bash
-uv sync --group dev
-uv run marimo edit notebooks/data_explorer.py
+uv run python scripts/generate_comparison_plots.py \
+  --runs-suite sample-b-prompt-v1-null-metrics \
+  --overwrite
 ```
 
-Use an explicit data root if needed:
+## Generate Analysis Report
+
+Generate a marimo report notebook inside a run suite:
 
 ```bash
-uv run marimo edit notebooks/data_explorer.py -- --root-dir data
+uv run python scripts/generate_analysis_report.py \
+  --runs-suite sample-b-prompt-v0-metrics \
+  --overwrite
 ```
 
-Run it as a read-only app:
-
-```bash
-uv run marimo run notebooks/data_explorer.py -- --root-dir data
-```
-
-The notebook exposes these DataFrames for manual analysis or marimo AI prompts:
-
-- `files_df`
-- `runs_df`
-- `global_df`
-- `category_df`
-- `sample_df`
-- `predictions_df`
-- `datasets_df`
-- `raw_files_df`
-- `joined_df`
-
-Configure marimo AI with your Google AI Studio key in your user-level marimo
-configuration, not in this repo:
-
-```bash
-uv run marimo config show
-```
-
-In the printed `marimo.toml`, add:
-
-```toml
-[ai.models]
-chat_model = "google/gemini-2.5-pro"
-edit_model = "google/gemini-2.5-pro"
-
-[ai.google]
-api_key = "AI..."
-```
-
-Then open the notebook, select the run/processed/raw directories to load, and ask
-marimo AI to create cells using loaded variables. Examples:
+This writes:
 
 ```text
-Using @sample_df and @predictions_df, compare invalid schema rate by model and category.
+data/runs/sample-b-prompt-v1-null-metrics/analysis_report.py
+data/runs/sample-b-prompt-v1-null-metrics/report_config.json
 ```
 
-```text
-Using @category_df, create a grouped bar chart of key_f1 by category and model.
-```
+Open the generated report (Edit Mode):
 
-```text
-Using @joined_df, find documents where Qianfan has higher key_f1 than GLM but lower value_similarity_score.
+```bash
+uv run marimo edit data/runs/sample-b-prompt-v0-metrics/analysis_report.py
 ```
+Open the generated report (Read Mode):
 
-```text
-Using @datasets_df and @raw_files_df, verify that every processed sample has rendered images and a matching raw PDF.
+```bash
+uv run marimo run data/runs/sample-b-prompt-v0-metrics/analysis_report.py
 ```
 
 ## Recompute Metrics
 
+Recompute **quality** aggregates (`sample_metrics.jsonl`, `category_metrics.csv`, `null_field_metrics.csv`, `global_metrics.json`) from an existing `predictions.jsonl` without calling the model again. `latency_metrics.json` is only written when you run the benchmark (`scripts/run_benchmark.py`).
+
 ```bash
-uv run python scripts/run_quality.py data/runs/<run_id>/predictions.jsonl data/runs/<run_id>
-uv run python scripts/run_latency.py data/runs/<run_id>/sample_metrics.jsonl data/runs/<run_id>/latency_metrics.json
+uv run python scripts/run_quality.py \
+  data/runs/<suite>/<run_folder>/predictions.jsonl \
+  data/runs/<suite>/<run_folder>
 ```

@@ -25,8 +25,14 @@ def main(
         ),
     ),
     run_dir: Path | None = typer.Option(None, help="Output run directory."),
+    runs_suite: str | None = typer.Option(
+        None,
+        help="Run-suite directory under data/runs. Defaults to CLAIMBENCH_RUNS_SUITE or sample.",
+    ),
     limit: int | None = typer.Option(None, help="Optional maximum number of samples."),
 ) -> None:
+    if run_dir is not None and runs_suite is not None:
+        raise typer.BadParameter("--run-dir cannot be used together with --runs-suite")
     settings = Settings()
     try:
         resolved_dataset_path = resolve_benchmark_dataset_path(settings.data_root, dataset_path, sample)
@@ -36,6 +42,7 @@ def main(
         settings,
         dataset_path=resolved_dataset_path,
         run_dir=run_dir,
+        runs_suite=runs_suite,
         limit=limit,
     )
     console.print(f"Wrote benchmark artifacts to {output_dir}")
