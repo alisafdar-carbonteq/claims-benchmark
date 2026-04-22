@@ -9,15 +9,15 @@ import orjson
 import pandas as pd
 
 from claimbench.adapters.dataset.jsonl_repository import JsonlDatasetRepository
-from claimbench.adapters.inference.gemini_client import GeminiClient
+from claimbench.adapters.inference.google_genai_client import GoogleGenAIClient
 from claimbench.adapters.inference.openai_vllm_client import OpenAIVLLMClient
 from claimbench.adapters.inference.prompt_builder import PromptBuilder
 from claimbench.adapters.inference.response_parser import parse_model_response
 from claimbench.adapters.observability.cost import (
     CostInputs,
-    GeminiCostInputs,
+    GoogleGenAICostInputs,
     compute_cost_metrics,
-    compute_gemini_cost_metrics,
+    compute_google_genai_cost_metrics,
 )
 from claimbench.adapters.observability.vllm_metrics import (
     diff_single_request,
@@ -35,7 +35,7 @@ from claimbench.utils.jsonl import append_jsonl
 
 
 OPENAI_VLLM_BACKEND = "openai_vllm"
-GOOGLE_GEMINI_BACKEND = "google_gemini"
+GOOGLE_GENAI_BACKEND = "google_genai"
 TOKEN_TOTAL_FIELDS = (
     "prompt_tokens",
     "completion_tokens",
@@ -116,7 +116,7 @@ def run_benchmark(
 
             parsed = parse_model_response(model_response.raw_text)
             quality = score_prediction(
-                prediction=parsed.parsed_json if parsed.schema_valid else None,
+                prediction=parsed.parsed_json,
                 ground_truth=sample["ground_truth"],
             )
             token_counts = _usage_token_counts(model_response.usage)
@@ -133,6 +133,8 @@ def run_benchmark(
                 "parsed_json": parsed.parsed_json,
                 "json_valid": parsed.json_valid,
                 "schema_valid": parsed.schema_valid,
+                "json_cleanup_applied": parsed.json_cleanup_applied,
+                "json_cleanup_reason": parsed.json_cleanup_reason,
                 "validation_errors": parsed.validation_errors,
                 "usage": model_response.usage,
                 "metadata": model_response.metadata,
@@ -148,6 +150,8 @@ def run_benchmark(
                     "prompt_category": prompt_category,
                     "json_valid": parsed.json_valid,
                     "schema_valid": parsed.schema_valid,
+                    "json_cleanup_applied": parsed.json_cleanup_applied,
+                    "json_cleanup_reason": parsed.json_cleanup_reason,
                     "prediction": parsed.parsed_json,
                     "validation_errors": parsed.validation_errors,
                 }
@@ -160,6 +164,8 @@ def run_benchmark(
                 "prompt_category": prompt_category,
                 "json_valid": parsed.json_valid,
                 "schema_valid": parsed.schema_valid,
+                "json_cleanup_applied": parsed.json_cleanup_applied,
+                "json_cleanup_reason": parsed.json_cleanup_reason,
                 **token_counts,
                 **quality.to_dict(),
                 **server_metrics,
@@ -187,19 +193,19 @@ def run_benchmark(
     latency_summary = _latency_summary(backend, server_latency_records, client_latency_records)
     _write_json(output_dir / "latency_metrics.json", latency_summary)
 
-    if backend == GOOGLE_GEMINI_BACKEND:
-        cost_metrics = compute_gemini_cost_metrics(
-            GeminiCostInputs(
+    if backend == GOOGLE_GENAI_BACKEND:
+        cost_metrics = compute_google_genai_cost_metrics(
+            GoogleGenAICostInputs(
                 total_docs=len(sample_metrics),
                 total_input_tokens=token_totals["prompt_tokens"],
                 total_visible_output_tokens=token_totals["completion_tokens"],
                 total_billable_output_tokens=token_totals["billable_output_tokens"],
                 total_thinking_tokens=token_totals["thinking_tokens"],
-                input_token_rate_per_1m=settings.gemini_input_token_rate_per_1m,
-                output_token_rate_per_1m=settings.gemini_output_token_rate_per_1m,
+                input_token_rate_per_1m=settings.google_input_token_rate_per_1m,
+                output_token_rate_per_1m=settings.google_output_token_rate_per_1m,
                 model_name=settings.model_name,
-                thinking_level=settings.gemini_thinking_level,
-                media_resolution=settings.gemini_media_resolution,
+                thinking_level=settings.google_thinking_level,
+                media_resolution=settings.google_media_resolution,
                 started_at=started_at,
                 ended_at=ended_at,
             )
@@ -234,25 +240,25 @@ def _require_backend_settings(settings: Settings, backend: str) -> None:
         settings.require_runpod()
         settings.require_vllm_metrics()
         return
-    if backend == GOOGLE_GEMINI_BACKEND:
-        if settings.gemini_use_pdf_input:
+    if backend == GOOGLE_GENAI_BACKEND:
+        if settings.google_use_pdf_input:
             raise ValueError(
-                "CLAIMBENCH_GEMINI_USE_PDF_INPUT=true is not implemented in the shared "
-                "benchmark path yet. Use false to keep Gemini comparable with GLM/Qianfan "
+                "CLAIMBENCH_GOOGLE_USE_PDF_INPUT=true is not implemented in the shared "
+                "benchmark path yet. Use false to keep Google GenAI comparable with vLLM "
                 "rendered-image inputs."
             )
-        settings.require_gemini()
+        settings.require_google_genai()
         return
     raise ValueError(
         "Unsupported CLAIMBENCH_INFERENCE_BACKEND "
         f"{settings.inference_backend!r}. Expected `{OPENAI_VLLM_BACKEND}` or "
-        f"`{GOOGLE_GEMINI_BACKEND}`."
+        f"`{GOOGLE_GENAI_BACKEND}`."
     )
 
 
-def _model_client(settings: Settings, backend: str) -> OpenAIVLLMClient | GeminiClient:
-    if backend == GOOGLE_GEMINI_BACKEND:
-        return GeminiClient(settings)
+def _model_client(settings: Settings, backend: str) -> OpenAIVLLMClient | GoogleGenAIClient:
+    if backend == GOOGLE_GENAI_BACKEND:
+        return GoogleGenAIClient(settings)
     return OpenAIVLLMClient(settings)
 
 
@@ -284,7 +290,7 @@ def _latency_summary(
     client_records: list[dict[str, Any]],
 ) -> dict[str, Any]:
     client_summary = summarize_client_latency(client_records)
-    if backend == GOOGLE_GEMINI_BACKEND:
+    if backend == GOOGLE_GENAI_BACKEND:
         return {
             "latency_mode": "google_generative_ai_client_streaming",
             **client_summary,
@@ -358,10 +364,11 @@ def _run_config(
             config["qianfan_thinking_active"] = True
         if "gemma" in settings.model_name.lower():
             config["gemma_thinking_mode"] = settings.gemma_thinking_mode
-    elif backend == GOOGLE_GEMINI_BACKEND:
-        config["gemini_thinking_level"] = settings.gemini_thinking_level
-        config["gemini_media_resolution"] = settings.gemini_media_resolution
-        config["gemini_use_pdf_input"] = settings.gemini_use_pdf_input
+    elif backend == GOOGLE_GENAI_BACKEND:
+        if settings.google_thinking_level.strip():
+            config["google_thinking_level"] = settings.google_thinking_level.strip()
+        config["google_media_resolution"] = settings.google_media_resolution
+        config["google_use_pdf_input"] = settings.google_use_pdf_input
     return config
 
 

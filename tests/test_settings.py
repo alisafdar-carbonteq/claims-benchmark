@@ -37,28 +37,28 @@ def test_main_benchmark_requires_vllm_metrics_url(tmp_path) -> None:
         )
 
 
-def test_gemini_benchmark_does_not_require_vllm_metrics_url(tmp_path) -> None:
+def test_google_genai_benchmark_does_not_require_vllm_metrics_url(tmp_path) -> None:
     settings = Settings(
         _env_file=None,
-        inference_backend="google_gemini",
+        inference_backend="google_genai",
         google_generative_ai_api_key="test-key",
         vllm_metrics_url="",
         data_root=str(tmp_path),
     )
 
-    _require_backend_settings(settings, "google_gemini")
+    _require_backend_settings(settings, "google_genai")
 
 
-def test_gemini_backend_requires_google_settings() -> None:
-    settings = Settings(_env_file=None, inference_backend="google_gemini")
+def test_google_genai_backend_requires_google_settings() -> None:
+    settings = Settings(_env_file=None, inference_backend="google_genai")
 
     with pytest.raises(ValueError, match="GOOGLE_GENERATIVE_AI_API_KEY"):
-        settings.require_gemini()
+        settings.require_google_genai()
 
 
-def test_gemini_latency_summary_omits_empty_server_metrics() -> None:
+def test_google_genai_latency_summary_omits_empty_server_metrics() -> None:
     summary = _latency_summary(
-        "google_gemini",
+        "google_genai",
         [{"server_e2e_latency_s": None}],
         [{"client_e2e_latency_s": 1.0}],
     )
@@ -121,6 +121,9 @@ def test_benchmark_sample_flag_resolves_named_dataset_paths(tmp_path) -> None:
     )
     assert resolve_benchmark_dataset_path(str(tmp_path), None, "sample-b") == (
         tmp_path / "processed" / "sample-b" / "dataset.jsonl"
+    )
+    assert resolve_benchmark_dataset_path(str(tmp_path), None, "sample-c") == (
+        tmp_path / "processed" / "sample-c" / "dataset.jsonl"
     )
     assert resolve_benchmark_dataset_path(str(tmp_path), None, None) == (
         tmp_path / "processed" / "sample-b" / "dataset.jsonl"
@@ -185,7 +188,7 @@ def test_run_config_only_includes_relevant_vllm_fields(tmp_path) -> None:
     assert config["use_vllm_json_guardrail"] is True
     assert "qianfan_thinking_mode" not in config
     assert "qianfan_thinking_active" not in config
-    assert "gemini_thinking_level" not in config
+    assert "google_thinking_level" not in config
 
 
 def test_run_config_only_includes_active_qianfan_fields(tmp_path) -> None:
@@ -206,28 +209,30 @@ def test_run_config_only_includes_active_qianfan_fields(tmp_path) -> None:
 
     assert config["qianfan_thinking_mode"] is True
     assert config["qianfan_thinking_active"] is True
-    assert "gemini_thinking_level" not in config
+    assert "google_thinking_level" not in config
 
 
-def test_run_config_only_includes_relevant_gemini_fields(tmp_path) -> None:
+def test_run_config_only_includes_relevant_google_genai_fields(tmp_path) -> None:
     settings = Settings(
         _env_file=None,
-        inference_backend="google_gemini",
-        model_name="gemini-3-flash-preview",
-        gemini_thinking_level="medium",
-        gemini_media_resolution="medium",
+        inference_backend="google_genai",
+        model_name="gemma-4-31b-it",
+        google_thinking_level="minimal",
+        google_media_resolution="medium",
     )
 
     config = _run_config(
         settings,
-        backend="google_gemini",
+        backend="google_genai",
         dataset_path=tmp_path / "dataset.jsonl",
         dataset_label="sample-a",
         output_dir=tmp_path / "run",
         started_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
 
-    assert config["gemini_thinking_level"] == "medium"
-    assert config["gemini_media_resolution"] == "medium"
+    assert config["google_thinking_level"] == "minimal"
+    assert config["google_media_resolution"] == "medium"
+    assert config["google_use_pdf_input"] is False
+    assert "gemini_thinking_level" not in config
     assert "use_vllm_json_guardrail" not in config
     assert "qianfan_thinking_mode" not in config

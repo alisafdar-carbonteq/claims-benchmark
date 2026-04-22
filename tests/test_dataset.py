@@ -20,6 +20,7 @@ from claimbench.use_cases.build_dataset import build_dataset
 
 RAW_SAMPLE_A = Path("data/raw/sample-a")
 RAW_SAMPLE_B = Path("data/raw/sample-b")
+RAW_SAMPLE_C = Path("data/raw/sample-c")
 
 
 def test_category_slug_mapping() -> None:
@@ -59,6 +60,26 @@ def test_csv_parsing_across_sample_b_categories() -> None:
         total_rows += len(rows)
 
     assert total_rows == 75
+
+
+def test_csv_parsing_across_sample_c_categories() -> None:
+    expected_raw_categories = set(RAW_TO_SLUG) - {"MISCELLANEOUS"}
+    assert expected_raw_categories.issubset(
+        {path.name for path in RAW_SAMPLE_C.iterdir() if path.is_dir()}
+    )
+    total_rows = 0
+    rows_by_category = {}
+    for raw_category in expected_raw_categories:
+        csv_path = find_category_csv(RAW_SAMPLE_C / raw_category)
+        rows = list(read_ground_truth_rows(csv_path))
+        assert rows
+        assert all(row.pdf_claim_id for row in rows)
+        assert all(isinstance(row.ground_truth, dict) for row in rows)
+        rows_by_category[raw_category] = len(rows)
+        total_rows += len(rows)
+
+    assert total_rows == 70
+    assert rows_by_category["GDS"] == 3
 
 
 def test_sample_a_miscellaneous_uses_document_class_prompt_category(
@@ -112,17 +133,20 @@ def test_named_sample_build_writes_separate_outputs(
     monkeypatch.setattr(dataset_normalizer, "render_pdf_to_pngs", fake_render_pdf_to_pngs)
     _write_minimal_sample(tmp_path, "sample-a", raw_category="MISCELLANEOUS", document_class="ADAM_BRESSLER")
     _write_minimal_sample(tmp_path, "sample-b", raw_category="CMS-1500", document_class="CMS1500")
+    _write_minimal_sample(tmp_path, "sample-c", raw_category="GDS", document_class="GDS")
 
     results = build_dataset(Settings(_env_file=None, data_root=str(tmp_path)))
 
     assert [result.output_path for result in results] == [
         tmp_path / "processed" / "sample-a" / "dataset.jsonl",
         tmp_path / "processed" / "sample-b" / "dataset.jsonl",
+        tmp_path / "processed" / "sample-c" / "dataset.jsonl",
     ]
-    assert [result.rendered_image_count for result in results] == [1, 1]
+    assert [result.rendered_image_count for result in results] == [1, 1, 1]
 
     sample_a_row = orjson.loads(results[0].output_path.read_bytes().splitlines()[0])
     sample_b_row = orjson.loads(results[1].output_path.read_bytes().splitlines()[0])
+    sample_c_row = orjson.loads(results[2].output_path.read_bytes().splitlines()[0])
     assert sample_a_row["category"] == "miscellaneous"
     assert sample_a_row["prompt_category"] == "adam_bressler"
     assert sample_a_row["image_paths"] == [
@@ -132,6 +156,11 @@ def test_named_sample_build_writes_separate_outputs(
     assert sample_b_row["prompt_category"] == "cms-1500"
     assert sample_b_row["image_paths"] == [
         (tmp_path / "processed" / "sample-b" / "rendered" / "cms-1500" / "doc1" / "001.png").as_posix()
+    ]
+    assert sample_c_row["category"] == "gds"
+    assert sample_c_row["prompt_category"] == "gds"
+    assert sample_c_row["image_paths"] == [
+        (tmp_path / "processed" / "sample-c" / "rendered" / "gds" / "doc1" / "001.png").as_posix()
     ]
 
 

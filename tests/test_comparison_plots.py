@@ -6,6 +6,7 @@ from typing import Any
 import orjson
 
 from claimbench.use_cases.generate_comparison_plots import (
+    comparison_category_e2e_quantiles_frame,
     comparison_category_frame,
     comparison_frame,
     discover_complete_runs,
@@ -65,7 +66,7 @@ def test_latency_extraction_uses_backend_appropriate_fields(tmp_path: Path) -> N
     _write_run(
         runs_dir / "20260102_000000",
         model_name="gemini-3-flash-preview",
-        backend="google_gemini",
+        backend="google_genai",
         server_e2e_p95=99,
         client_e2e_p95=20,
     )
@@ -112,6 +113,91 @@ def test_comparison_extracts_null_quality_metrics_when_present(tmp_path: Path) -
     assert row["null_specificity"] == 0.75
 
 
+def test_selects_distinct_google_gemma_thinking_level_variants(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    _write_run(
+        runs_dir / "20260101_000000",
+        model_name="gemma-4-31b-it",
+        backend="google_genai",
+        run_config_extra={"google_thinking_level": "minimal"},
+    )
+    _write_run(
+        runs_dir / "20260102_000000",
+        model_name="gemma-4-31b-it",
+        backend="google_genai",
+        run_config_extra={"google_thinking_level": "high"},
+    )
+
+    runs = select_latest_runs_by_variant(discover_complete_runs(runs_dir))
+    frame = comparison_frame(runs)
+
+    assert len(runs) == 2
+    assert set(frame["variant_label"]) == {
+        "gemma-4-31b-it (no thinking)",
+        "gemma-4-31b-it (thinking)",
+    }
+
+
+def test_legacy_google_gemini_runs_remain_readable(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    _write_run(
+        runs_dir / "20260101_000000",
+        model_name="gemini-3-flash-preview",
+        backend="google_gemini",
+        client_e2e_p95=20,
+        run_config_extra={"gemini_thinking_level": "medium"},
+    )
+
+    frame = comparison_frame(select_latest_runs_by_variant(discover_complete_runs(runs_dir)))
+    row = frame.iloc[0]
+
+    assert row["variant_label"] == "gemini-3-flash-preview (think medium)"
+    assert row["e2e_latency_source"] == "client_e2e_latency_s"
+    assert row["e2e_latency_p95"] == 20
+
+
+def test_category_e2e_quantiles_fall_back_to_prediction_latency(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    run_dir = runs_dir / "20260101_000000"
+    _write_run(
+        run_dir,
+        model_name="gemma-4-31b-it",
+        backend="google_genai",
+        run_config_extra={"google_thinking_level": "minimal"},
+    )
+    (run_dir / "sample_metrics.jsonl").write_text(
+        '{"sample_id":"doc1","category":"cms-1450","key_f1":1.0}\n'
+        '{"sample_id":"doc2","category":"cms-1450","key_f1":1.0}\n'
+    )
+    (run_dir / "predictions.jsonl").write_bytes(
+        b"".join(
+            orjson.dumps(row, option=orjson.OPT_APPEND_NEWLINE)
+            for row in [
+                {
+                    "sample_id": "doc1",
+                    "category": "cms-1450",
+                    "metadata": {"client_e2e_latency_s": 10.0},
+                    "server_metrics": {"server_e2e_latency_s": None},
+                },
+                {
+                    "sample_id": "doc2",
+                    "category": "cms-1450",
+                    "metadata": {"client_e2e_latency_s": 20.0},
+                    "server_metrics": {"server_e2e_latency_s": None},
+                },
+            ]
+        )
+    )
+
+    runs = select_latest_runs_by_variant(discover_complete_runs(runs_dir))
+    frame = comparison_category_e2e_quantiles_frame(runs)
+    row = frame.iloc[0]
+
+    assert row["variant_label"] == "gemma-4-31b-it (no thinking)"
+    assert row["e2e_latency_kind"] == "client_e2e"
+    assert row["e2e_latency_p50"] == 15.0
+
+
 def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> None:
     runs_dir = tmp_path / "runs"
     output_dir = tmp_path / "comparison"
@@ -119,7 +205,7 @@ def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> No
     _write_run(
         runs_dir / "20260102_000000",
         model_name="gemini-3-flash-preview",
-        backend="google_gemini",
+        backend="google_genai",
         client_e2e_p95=12,
     )
 

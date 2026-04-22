@@ -10,15 +10,15 @@ from claimbench.config.settings import Settings
 from claimbench.schemas.claim import claim_json_schema
 
 
-class GeminiClient:
+class GoogleGenAIClient:
     def __init__(self, settings: Settings) -> None:
-        settings.require_gemini()
+        settings.require_google_genai()
         self.settings = settings
         try:
             from google import genai
         except ImportError as exc:  # pragma: no cover - exercised only without optional dep.
             raise RuntimeError(
-                "Gemini backend requires the google-genai package. "
+                "Google GenAI backend requires the google-genai package. "
                 "Run `uv lock && uv sync --group dev`."
             ) from exc
 
@@ -29,7 +29,7 @@ class GeminiClient:
         if callable(close):
             close()
 
-    def __enter__(self) -> GeminiClient:
+    def __enter__(self) -> GoogleGenAIClient:
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -84,8 +84,8 @@ class GeminiClient:
                 "image_count": len(image_paths),
                 "temperature": self.settings.temperature,
                 "max_tokens": self.settings.max_tokens,
-                "thinking_level": self.settings.gemini_thinking_level,
-                "media_resolution": self.settings.gemini_media_resolution,
+                "thinking_level": self.settings.google_thinking_level or None,
+                "media_resolution": self.settings.google_media_resolution,
                 "finish_reason": finish_reason,
             },
         )
@@ -109,21 +109,21 @@ def _build_config(settings: Settings) -> Any:
         "max_output_tokens": settings.max_tokens,
         "response_mime_type": "application/json",
         "response_json_schema": claim_json_schema(),
-        "thinking_config": types.ThinkingConfig(
-            thinking_level=_enum_or_string(
-                types,
-                enum_name="ThinkingLevel",
-                member_name=settings.gemini_thinking_level,
-                fallback=settings.gemini_thinking_level.upper(),
-            )
-        ),
-        "media_resolution": _enum_or_string(
+    }
+
+    thinking_config = _thinking_config(settings, types)
+    if thinking_config is not None:
+        config_kwargs["thinking_config"] = thinking_config
+
+    media_resolution = settings.google_media_resolution.strip()
+    if media_resolution:
+        config_kwargs["media_resolution"] = _enum_or_string(
             types,
             enum_name="MediaResolution",
-            member_name=f"MEDIA_RESOLUTION_{settings.gemini_media_resolution}",
-            fallback=f"MEDIA_RESOLUTION_{settings.gemini_media_resolution.upper()}",
-        ),
-    }
+            member_name=f"MEDIA_RESOLUTION_{media_resolution}",
+            fallback=f"MEDIA_RESOLUTION_{media_resolution.upper()}",
+        )
+
     try:
         return types.GenerateContentConfig(**config_kwargs)
     except TypeError:
@@ -131,6 +131,20 @@ def _build_config(settings: Settings) -> Any:
         schema = config_kwargs.pop("response_json_schema")
         config_kwargs["response_schema"] = schema
         return types.GenerateContentConfig(**config_kwargs)
+
+
+def _thinking_config(settings: Settings, types_module: Any) -> Any | None:
+    thinking_level = settings.google_thinking_level.strip()
+    if thinking_level:
+        return types_module.ThinkingConfig(
+            thinking_level=_enum_or_string(
+                types_module,
+                enum_name="ThinkingLevel",
+                member_name=thinking_level,
+                fallback=thinking_level.upper(),
+            )
+        )
+    return None
 
 
 def _enum_or_string(

@@ -1,6 +1,6 @@
 # ClaimBench
 
-Local benchmark runner for medical claim extraction models served through Runpod/vLLM or Google Gemini API backends.
+Local benchmark runner for medical claim extraction models served through Runpod/vLLM or Google GenAI API backends.
 
 ## Interpreting Benchmark Metrics
 
@@ -8,16 +8,18 @@ ClaimBench evaluates each model as a structured medical-claim extraction system.
 
 No single metric tells the full story, so metrics should be read together:
 
-| Metric | What it tells you |
-|---|---|
-| `json_valid` | Whether the model returned parseable JSON. |
-| `schema_valid` | Whether the JSON matches the required Claim schema. |
-| `key_precision` | Of the fields the model filled, how many should have been filled. Low precision means overfilling or hallucinated fields. |
-| `key_recall` | Of the fields that should have been filled, how many the model found. Low recall means missing expected claim data. |
-| `key_f1` | Balanced structure score between precision and recall. This is the best single metric for field completeness. |
-| `value_similarity_score` | For fields present in both prediction and ground truth, how many values were correct after normalization. Missing fields are penalized by recall, not value similarity. |
-| `null_hallucination_rate` | How often the model filled a field that should have been null. Lower is better. |
-| `null_specificity` | How often the model correctly left expected-null fields null. Higher is better. |
+
+| Metric                    | What it tells you                                                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `json_valid`              | Whether the model returned parseable JSON.                                                                                                                              |
+| `schema_valid`            | Whether the JSON matches the required Claim schema.                                                                                                                     |
+| `key_precision`           | Of the fields the model filled, how many should have been filled. Low precision means overfilling or hallucinated fields.                                               |
+| `key_recall`              | Of the fields that should have been filled, how many the model found. Low recall means missing expected claim data.                                                     |
+| `key_f1`                  | Balanced structure score between precision and recall. This is the best single metric for field completeness.                                                           |
+| `value_similarity_score`  | For fields present in both prediction and ground truth, how many values were correct after normalization. Missing fields are penalized by recall, not value similarity. |
+| `null_hallucination_rate` | How often the model filled a field that should have been null. Lower is better.                                                                                         |
+| `null_specificity`        | How often the model correctly left expected-null fields null. Higher is better.                                                                                         |
+
 
 `value_similarity_score` only evaluates matched populated fields. For example, if the ground truth has `middleName = "ALI"` and the model returns `null`, value similarity is not directly reduced because there is no matched value to compare. Instead, `key_recall` goes down because the model missed an expected field.
 
@@ -241,25 +243,47 @@ CLAIMBENCH_POD_ID=
 
 For example, a `$1.50/hour` pod rate is `1.50 / 3600 = 0.0004166666666666667` dollars per second.
 
-## Gemini 3 Flash Google AI Setup
+## Google GenAI / Google AI Studio Setup
 
-Use this backend when running `gemini-3-flash-preview` through the Gemini Developer API / Google Generative AI API with Gemini native structured JSON output and medium thinking. Quality metrics use the same ClaimBench parser and scorer as GLM-OCR and Qianfan-OCR. Latency is client-side streaming latency because Gemini does not expose server histograms.
+Use this backend for Google AI Studio / Gemini API models supported by the `google-genai` SDK, such as `gemini-3-flash-preview` and `gemma-4-31b-it`. Quality metrics use the same ClaimBench parser and scorer as vLLM models. Latency is client-side streaming latency because Google GenAI does not expose vLLM-style server histograms.
 
 Configure `.env`:
 
 ```bash
 cat > .env <<'EOF'
-CLAIMBENCH_INFERENCE_BACKEND=google_gemini
+CLAIMBENCH_INFERENCE_BACKEND=google_genai
 CLAIMBENCH_MODEL_NAME=gemini-3-flash-preview
 
 GOOGLE_GENERATIVE_AI_API_KEY=<YOUR_GOOGLE_AI_STUDIO_API_KEY>
 
-CLAIMBENCH_GEMINI_THINKING_LEVEL=medium
-CLAIMBENCH_GEMINI_MEDIA_RESOLUTION=medium
-CLAIMBENCH_GEMINI_USE_PDF_INPUT=false
-CLAIMBENCH_GEMINI_INPUT_TOKEN_RATE_PER_1M=0.50
-CLAIMBENCH_GEMINI_OUTPUT_TOKEN_RATE_PER_1M=3.00
+CLAIMBENCH_GOOGLE_THINKING_LEVEL=medium
+CLAIMBENCH_GOOGLE_MEDIA_RESOLUTION=medium
+CLAIMBENCH_GOOGLE_USE_PDF_INPUT=false
+CLAIMBENCH_GOOGLE_INPUT_TOKEN_RATE_PER_1M=0.50
+CLAIMBENCH_GOOGLE_OUTPUT_TOKEN_RATE_PER_1M=3.00
 EOF
+```
+
+For Gemma 4 31B IT, use `minimal` as the no-thinking variant and `high` as the thinking variant:
+
+```bash
+# No thinking
+CLAIMBENCH_INFERENCE_BACKEND=google_genai \
+CLAIMBENCH_MODEL_NAME=gemma-4-31b-it \
+GOOGLE_GENERATIVE_AI_API_KEY=<YOUR_GOOGLE_AI_STUDIO_API_KEY> \
+CLAIMBENCH_GOOGLE_THINKING_LEVEL=minimal \
+CLAIMBENCH_GOOGLE_MEDIA_RESOLUTION=medium \
+CLAIMBENCH_MAX_TOKENS=24576 \
+uv run python scripts/run_benchmark.py --sample sample-b --runs-suite sample-b-gemma4
+
+# Thinking
+CLAIMBENCH_INFERENCE_BACKEND=google_genai \
+CLAIMBENCH_MODEL_NAME=gemma-4-31b-it \
+GOOGLE_GENERATIVE_AI_API_KEY=<YOUR_GOOGLE_AI_STUDIO_API_KEY> \
+CLAIMBENCH_GOOGLE_THINKING_LEVEL=high \
+CLAIMBENCH_GOOGLE_MEDIA_RESOLUTION=medium \
+CLAIMBENCH_MAX_TOKENS=24576 \
+uv run python scripts/run_benchmark.py --sample sample-b --runs-suite sample-b-gemma4
 ```
 
 ## Verify
@@ -320,10 +344,6 @@ This writes under:
 data/runs/sample-b-prompt-v1-null-metrics/<model>_sample-b_<timestamp>/
 ```
 
-For `openai_vllm`, latency includes inferred vLLM server metrics from `/metrics` plus client E2E latency. For `google_gemini`, latency includes client E2E latency measured around the streamed response.
-
-Quality metrics include key precision, key recall, key F1, and value similarity. Null-safety metrics are reported separately: `null_hallucination_rate` measures how often a model filled a field that should be null, while `null_specificity` measures how often it correctly left expected-null fields null. Interpret both beside `key_recall` and schema validity because a model can improve abstention by extracting too little.
-
 Prediction artifacts:
 
 - `predictions.jsonl` keeps raw model text and request/debug metadata for auditability.
@@ -342,7 +362,7 @@ Current plots:
 
 ## Generate Comparison Plots
 
-The script scans a run suite, keeps the **latest run per configuration variant** (same model name is not collapsed when thinking mode, Gemini thinking level, or other recorded toggles differ), and writes CSV summaries plus plots under that suite's `comparison_plots/` directory. Global latency uses vLLM **server** E2E quantiles for `openai_vllm` and **client** streaming E2E for `google_gemini`; plots are titled **Latency** only. Per-category latency means `sample_metrics.jsonl` rows grouped by `category` (same server/client rule). Macro quality bars use **variant** labels (for example `Qianfan-OCR (thinking)` vs `(no thinking)`).
+The script scans a run suite, keeps the **latest run per configuration variant** (same model name is not collapsed when thinking mode, Google thinking level, or other recorded toggles differ), and writes CSV summaries plus plots under that suite's `comparison_plots/` directory. Global latency uses vLLM **server** E2E quantiles for `openai_vllm` and **client** streaming E2E for `google_genai`; plots are titled **Latency** only. Per-category latency means `sample_metrics.jsonl` rows grouped by `category` (same server/client rule). Macro quality bars use **variant** labels (for example `Qianfan-OCR (thinking)` vs `(no thinking)`).
 
 ```bash
 uv run python scripts/generate_comparison_plots.py \
@@ -372,6 +392,7 @@ Open the generated report (Edit Mode):
 ```bash
 uv run marimo edit data/runs/sample-b-prompt-v0-metrics/analysis_report.py
 ```
+
 Open the generated report (Read Mode):
 
 ```bash
@@ -405,3 +426,4 @@ uv run python scripts/run_quality.py \
   data/runs/<suite>/<run_folder>/predictions.jsonl \
   data/runs/<suite>/<run_folder>
 ```
+

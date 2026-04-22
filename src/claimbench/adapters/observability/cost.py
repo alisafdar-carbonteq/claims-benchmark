@@ -21,7 +21,7 @@ class CostInputs:
 
 
 @dataclass(frozen=True)
-class GeminiCostInputs:
+class GoogleGenAICostInputs:
     total_docs: int
     total_input_tokens: int
     total_visible_output_tokens: int
@@ -60,7 +60,7 @@ def compute_cost_metrics(inputs: CostInputs) -> dict[str, Any]:
     }
 
 
-def compute_gemini_cost_metrics(inputs: GeminiCostInputs) -> dict[str, Any]:
+def compute_google_genai_cost_metrics(inputs: GoogleGenAICostInputs) -> dict[str, Any]:
     input_cost_usd = inputs.total_input_tokens / 1_000_000 * inputs.input_token_rate_per_1m
     output_cost_usd = (
         inputs.total_billable_output_tokens / 1_000_000 * inputs.output_token_rate_per_1m

@@ -25,6 +25,8 @@ def test_generate_analysis_report_writes_notebook_and_manifest(tmp_path: Path) -
 
     assert output == suite / REPORT_NOTEBOOK_FILENAME
     assert output.exists()
+    assert "mo.ui.table" in output.read_text()
+    assert "pagination=False" in output.read_text()
     config = _read_json(suite / REPORT_CONFIG_FILENAME)
     assert config["sample"] == "sample-b"
     assert config["bundle_paths"] == ["."]

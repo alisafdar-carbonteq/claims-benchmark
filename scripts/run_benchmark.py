@@ -10,7 +10,7 @@ from claimbench.config.settings import Settings
 from claimbench.use_cases.run_benchmark import run_benchmark
 
 
-app = typer.Typer(help="Run the sequential ClaimBench GLM-OCR benchmark.")
+app = typer.Typer(help="Run the sequential ClaimBench benchmark.")
 console = Console()
 
 

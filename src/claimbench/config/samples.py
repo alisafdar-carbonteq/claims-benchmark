@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 
-SAMPLE_NAMES = ("sample-a", "sample-b")
+SAMPLE_NAMES = ("sample-a", "sample-b", "sample-c")
 DEFAULT_SAMPLE_NAME = "sample-b"
 
 

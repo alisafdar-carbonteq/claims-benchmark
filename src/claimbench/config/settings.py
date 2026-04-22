@@ -36,11 +36,11 @@ class Settings(BaseSettings):
         default="",
         validation_alias="GOOGLE_GENERATIVE_AI_API_KEY",
     )
-    gemini_thinking_level: str = "medium"
-    gemini_media_resolution: str = "medium"
-    gemini_use_pdf_input: bool = False
-    gemini_input_token_rate_per_1m: float = 0.0
-    gemini_output_token_rate_per_1m: float = 0.0
+    google_thinking_level: str = ""
+    google_media_resolution: str = "medium"
+    google_use_pdf_input: bool = False
+    google_input_token_rate_per_1m: float = 0.0
+    google_output_token_rate_per_1m: float = 0.0
 
     pod_rate_per_second: float = 0.0
     storage_proration_usd: float = 0.0
@@ -65,10 +65,10 @@ class Settings(BaseSettings):
                 "The main benchmark requires vLLM /metrics for server-side latency attribution."
             )
 
-    def require_gemini(self) -> None:
+    def require_google_genai(self) -> None:
         if not self.google_generative_ai_api_key.strip():
             raise ValueError(
-                "Missing required Gemini setting: GOOGLE_GENERATIVE_AI_API_KEY"
+                "Missing required Google GenAI setting: GOOGLE_GENERATIVE_AI_API_KEY"
             )
 
 

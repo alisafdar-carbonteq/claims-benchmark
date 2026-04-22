@@ -437,12 +437,12 @@ def _variant_label(config: dict[str, Any]) -> str:
     if "qianfan" in lower:
         return "Qianfan-OCR (thinking)" if _qianfan_thinking_active(config) else "Qianfan-OCR"
     if "gemma" in lower:
-        if config.get("gemma_thinking_mode") is True:
-            return "Gemma 4 E4B IT (thinking)"
-        return "Gemma 4 E4B IT"
+        google_label = _google_thinking_label(config)
+        base = model.rsplit("/", 1)[-1] if "/" in model else model
+        return f"{base} ({google_label})" if google_label else base
     if "gemini" in lower:
-        level = config.get("gemini_thinking_level")
-        return f"{model} (think {level})" if level else model
+        google_label = _google_thinking_label(config)
+        return f"{model} ({google_label})" if google_label else model
     if "glm" in lower:
         return "GLM-OCR"
     return model or "Unknown model"
@@ -454,12 +454,32 @@ def _variant_flags(config: dict[str, Any]) -> dict[str, Any]:
         "qianfan_thinking_mode",
         "qianfan_thinking_active",
         "gemma_thinking_mode",
+        "google_thinking_level",
+        "google_media_resolution",
         "gemini_thinking_level",
         "gemini_media_resolution",
         "temperature",
         "max_tokens",
     )
     return {key: config.get(key) for key in keys if key in config}
+
+
+def _google_thinking_label(config: dict[str, Any]) -> str:
+    level = config.get("google_thinking_level") or config.get("gemini_thinking_level")
+    if isinstance(level, str) and level.strip():
+        normalized = level.strip().lower()
+        model = str(config.get("model_name") or "").lower()
+        if "gemma" in model:
+            if normalized == "minimal":
+                return "no thinking"
+            if normalized == "high":
+                return "thinking"
+        return f"think {normalized}"
+    if config.get("gemma_thinking_mode") is True:
+        return "thinking"
+    if config.get("gemma_thinking_mode") is False:
+        return "no thinking"
+    return ""
 
 
 def _run_config_summary(config: dict[str, Any]) -> dict[str, Any]:

@@ -63,6 +63,7 @@ MODEL_LABELS = {
     "zai-org/GLM-OCR": "GLM-OCR",
     "baidu/Qianfan-OCR": "Qianfan-OCR",
 }
+GOOGLE_BACKENDS = {"google_genai", "google_gemini"}
 
 
 @dataclass(frozen=True)
@@ -192,9 +193,8 @@ def run_variant_key(run: CompletedRun) -> str:
     parts: list[str] = [dataset, model, backend]
     model_lower = model.lower()
 
-    if backend == "google_gemini":
-        level = str(cfg.get("gemini_thinking_level", "medium")).strip().lower()
-        parts.append(f"think-{level}")
+    if _is_google_backend(backend):
+        parts.append(_google_thinking_key(cfg))
     elif backend == "openai_vllm":
         if "qianfan" in model_lower:
             if cfg.get("qianfan_thinking_active") or cfg.get("qianfan_thinking_mode"):
@@ -211,16 +211,16 @@ def run_variant_key(run: CompletedRun) -> str:
 
 
 def variant_label(run: CompletedRun) -> str:
-    """Human-readable label for charts (includes thinking / Gemini level when known)."""
+    """Human-readable label for charts (includes recorded thinking config when known)."""
     cfg = run.run_config
     model_name = str(cfg["model_name"])
     base = _model_label(model_name)
     backend = _backend(run)
     model_lower = model_name.lower()
 
-    if backend == "google_gemini":
-        level = str(cfg.get("gemini_thinking_level", "medium")).strip().lower()
-        return f"{base} (think {level})"
+    if _is_google_backend(backend):
+        thinking_label = _google_thinking_label(cfg)
+        return f"{base} ({thinking_label})" if thinking_label else base
 
     if "qianfan" in model_lower:
         if cfg.get("qianfan_thinking_active") or cfg.get("qianfan_thinking_mode"):
@@ -249,7 +249,7 @@ def _variant_sort_key(run: CompletedRun) -> tuple:
         bucket = 1
     elif "qianfan" in model:
         bucket = 2
-    elif backend == "google_gemini" or "gemini" in model:
+    elif _is_google_backend(backend) or "gemini" in model:
         bucket = 3
     else:
         bucket = 4
@@ -334,24 +334,21 @@ def comparison_category_e2e_quantiles_frame(runs: list[CompletedRun]) -> pd.Data
     """Per (variant, category) p50/p90/p95 of the benchmark E2E latency column.
 
     Uses ``server_e2e_latency_s`` for ``openai_vllm`` and ``client_e2e_latency_s`` for
-    ``google_gemini`` (with the same client fallback as category mean latency when server
-    is missing).
+    Google GenAI runs (with the same client fallback as category mean latency when server
+    is missing). If a quality-only regeneration rewrote ``sample_metrics.jsonl`` without
+    latency columns, falls back to per-sample latency stored in ``predictions.jsonl``.
     """
     rows: list[dict[str, Any]] = []
     for run in runs:
-        frame = _load_sample_metrics_jsonl(run.run_dir)
+        frame = _load_latency_sample_frame(run)
         if frame is None or frame.empty or "category" not in frame.columns:
             continue
         backend = _backend(run)
-        primary = "client_e2e_latency_s" if backend == "google_gemini" else "server_e2e_latency_s"
+        primary = "client_e2e_latency_s" if _is_google_backend(backend) else "server_e2e_latency_s"
         fallback = "client_e2e_latency_s"
-        if primary not in frame.columns:
-            continue
         vl = variant_label(run)
         for category, group in frame.groupby(frame["category"].astype(str), sort=False):
-            series = group[primary].dropna()
-            if series.empty and fallback in group.columns and primary != fallback:
-                series = group[fallback].dropna()
+            series = _latency_series(group, primary=primary, fallback=fallback)
             if series.empty:
                 continue
             rows.append(
@@ -363,7 +360,7 @@ def comparison_category_e2e_quantiles_frame(runs: list[CompletedRun]) -> pd.Data
                     "e2e_latency_p50": float(series.quantile(0.5)),
                     "e2e_latency_p90": float(series.quantile(0.9)),
                     "e2e_latency_p95": float(series.quantile(0.95)),
-                    "e2e_latency_kind": "client_e2e" if backend == "google_gemini" else "server_e2e",
+                    "e2e_latency_kind": "client_e2e" if _is_google_backend(backend) else "server_e2e",
                 }
             )
     return pd.DataFrame(rows)
@@ -442,22 +439,18 @@ def _comparison_category_rows(run: CompletedRun) -> list[dict[str, Any]]:
 
 
 def _comparison_category_latency_rows(run: CompletedRun) -> list[dict[str, Any]]:
-    frame = _load_sample_metrics_jsonl(run.run_dir)
+    frame = _load_latency_sample_frame(run)
     if frame is None or frame.empty or "category" not in frame.columns:
         return []
 
     backend = _backend(run)
-    primary = "client_e2e_latency_s" if backend == "google_gemini" else "server_e2e_latency_s"
+    primary = "client_e2e_latency_s" if _is_google_backend(backend) else "server_e2e_latency_s"
     fallback = "client_e2e_latency_s"
-    if primary not in frame.columns:
-        return []
 
     vl = variant_label(run)
     rows: list[dict[str, Any]] = []
     for category, group in frame.groupby(frame["category"].astype(str), sort=False):
-        series = group[primary].dropna()
-        if series.empty and fallback in group.columns and primary != fallback:
-            series = group[fallback].dropna()
+        series = _latency_series(group, primary=primary, fallback=fallback)
         if series.empty:
             continue
         rows.append(
@@ -476,7 +469,7 @@ def _comparison_category_latency_rows(run: CompletedRun) -> list[dict[str, Any]]
 
 def _e2e_latency_summary(run: CompletedRun) -> tuple[dict[str, Any], str]:
     backend = _backend(run)
-    if backend == "google_gemini":
+    if _is_google_backend(backend):
         field = "client_e2e_latency_s"
         return _summary_or_empty(run.latency_metrics.get(field)), field
 
@@ -503,8 +496,37 @@ def _backend(run: CompletedRun) -> str:
         return backend.strip()
     pricing_mode = run.cost_metrics.get("pricing_mode")
     if pricing_mode == "google_generative_ai_token_usage":
-        return "google_gemini"
+        return "google_genai"
     return "openai_vllm"
+
+
+def _is_google_backend(backend: str) -> bool:
+    return backend.strip().lower() in GOOGLE_BACKENDS
+
+
+def _google_thinking_key(config: dict[str, Any]) -> str:
+    level = _string_or_none(config.get("google_thinking_level")) or _string_or_none(
+        config.get("gemini_thinking_level")
+    )
+    if level:
+        return f"think-{level.lower()}"
+    return "no-thinking-config"
+
+
+def _google_thinking_label(config: dict[str, Any]) -> str:
+    level = _string_or_none(config.get("google_thinking_level")) or _string_or_none(
+        config.get("gemini_thinking_level")
+    )
+    if level:
+        normalized = level.lower()
+        model = str(config.get("model_name") or "").lower()
+        if "gemma" in model:
+            if normalized == "minimal":
+                return "no thinking"
+            if normalized == "high":
+                return "thinking"
+        return f"think {normalized}"
+    return ""
 
 
 def _model_label(model_name: str) -> str:
@@ -558,6 +580,58 @@ def _load_sample_metrics_jsonl(run_dir: Path) -> pd.DataFrame | None:
         return None
     rows = [orjson.loads(line) for line in lines]
     return pd.DataFrame(rows)
+
+
+def _load_latency_sample_frame(run: CompletedRun) -> pd.DataFrame | None:
+    """Load per-sample latency rows, falling back to predictions when needed."""
+    frame = _load_sample_metrics_jsonl(run.run_dir)
+    backend = _backend(run)
+    primary = "client_e2e_latency_s" if _is_google_backend(backend) else "server_e2e_latency_s"
+    fallback = "client_e2e_latency_s"
+    if _has_latency_data(frame, primary) or _has_latency_data(frame, fallback):
+        return frame
+
+    prediction_frame = _load_prediction_latency_jsonl(run.run_dir)
+    if _has_latency_data(prediction_frame, primary) or _has_latency_data(prediction_frame, fallback):
+        return prediction_frame
+    return frame
+
+
+def _load_prediction_latency_jsonl(run_dir: Path) -> pd.DataFrame | None:
+    path = run_dir / "predictions.jsonl"
+    if not path.exists():
+        return None
+    try:
+        lines = [line for line in path.read_text().splitlines() if line.strip()]
+    except OSError:
+        return None
+    rows: list[dict[str, Any]] = []
+    for line in lines:
+        row = orjson.loads(line)
+        metadata = row.get("metadata")
+        server_metrics = row.get("server_metrics")
+        metadata = metadata if isinstance(metadata, dict) else {}
+        server_metrics = server_metrics if isinstance(server_metrics, dict) else {}
+        rows.append(
+            {
+                "sample_id": row.get("sample_id"),
+                "category": row.get("category"),
+                "client_e2e_latency_s": metadata.get("client_e2e_latency_s"),
+                "server_e2e_latency_s": server_metrics.get("server_e2e_latency_s"),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _has_latency_data(frame: pd.DataFrame | None, column: str) -> bool:
+    return frame is not None and column in frame.columns and frame[column].notna().any()
+
+
+def _latency_series(group: pd.DataFrame, *, primary: str, fallback: str) -> pd.Series:
+    series = group[primary].dropna() if primary in group.columns else pd.Series(dtype="float64")
+    if series.empty and fallback in group.columns and primary != fallback:
+        return group[fallback].dropna()
+    return series
 
 
 def _prepare_output_dir(output_dir: Path, *, overwrite: bool) -> None:
@@ -843,6 +917,12 @@ def _float_or_none(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _string_or_none(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
 
 
 def _float_or_nan(value: Any) -> float:

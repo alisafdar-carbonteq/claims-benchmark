@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 
 from claimbench.adapters.observability.cost import (
     CostInputs,
-    GeminiCostInputs,
+    GoogleGenAICostInputs,
     compute_cost_metrics,
-    compute_gemini_cost_metrics,
+    compute_google_genai_cost_metrics,
 )
 from claimbench.adapters.observability.vllm_metrics import (
     diff_single_request,
@@ -69,9 +69,9 @@ def test_cost_formulas() -> None:
     assert metrics["cost_per_1k_output_tokens"] == 0.5
 
 
-def test_gemini_cost_formulas() -> None:
-    metrics = compute_gemini_cost_metrics(
-        GeminiCostInputs(
+def test_google_genai_cost_formulas() -> None:
+    metrics = compute_google_genai_cost_metrics(
+        GoogleGenAICostInputs(
             total_docs=4,
             total_input_tokens=1_000_000,
             total_visible_output_tokens=10_000,
@@ -79,13 +79,14 @@ def test_gemini_cost_formulas() -> None:
             total_thinking_tokens=10_000,
             input_token_rate_per_1m=0.50,
             output_token_rate_per_1m=3.00,
-            model_name="gemini-3-flash-preview",
-            thinking_level="medium",
+            model_name="gemma-4-31b-it",
+            thinking_level="high",
             media_resolution="medium",
         )
     )
 
     assert metrics["pricing_mode"] == "google_generative_ai_token_usage"
+    assert metrics["thinking_level"] == "high"
     assert metrics["input_cost_usd"] == 0.50
     assert metrics["output_cost_usd"] == 0.06
     assert metrics["benchmark_run_cost_usd"] == 0.56

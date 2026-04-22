@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from claimbench.review_app.app import create_app
-from claimbench.review_app.service import ReviewAppError, ReviewAppService
+from claimbench.review_app.service import ReviewAppError, ReviewAppService, _variant_label
 
 
 def test_review_app_loads_document_detail_and_recomputed_prompt(tmp_path: Path) -> None:
@@ -61,6 +61,29 @@ def test_review_app_serves_only_declared_pdf_and_rejects_path_traversal(tmp_path
     assert response.headers["content-disposition"].startswith("inline;")
     assert response.headers["cache-control"] == "no-store"
     assert response.content.startswith(b"%PDF")
+
+
+def test_review_app_labels_google_gemma_thinking_levels() -> None:
+    assert (
+        _variant_label(
+            {
+                "model_name": "gemma-4-31b-it",
+                "inference_backend": "google_genai",
+                "google_thinking_level": "minimal",
+            }
+        )
+        == "gemma-4-31b-it (no thinking)"
+    )
+    assert (
+        _variant_label(
+            {
+                "model_name": "gemma-4-31b-it",
+                "inference_backend": "google_genai",
+                "google_thinking_level": "high",
+            }
+        )
+        == "gemma-4-31b-it (thinking)"
+    )
 
 
 def test_review_record_is_saved_outside_benchmark_artifacts(tmp_path: Path) -> None:
