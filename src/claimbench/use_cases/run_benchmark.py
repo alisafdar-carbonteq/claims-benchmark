@@ -359,6 +359,7 @@ def _run_config(
     }
     if backend == OPENAI_VLLM_BACKEND:
         config["use_vllm_json_guardrail"] = settings.use_vllm_json_guardrail
+        config["multimodal_content_order"] = settings.multimodal_content_order
         if _qianfan_thinking_active(settings):
             config["qianfan_thinking_mode"] = settings.qianfan_thinking_mode
             config["qianfan_thinking_active"] = True

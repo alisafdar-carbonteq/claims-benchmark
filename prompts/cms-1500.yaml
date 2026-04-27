@@ -1,19 +1,23 @@
 document_class: "cms-1500"
 context: |
+  CMS-1500 form guardrails:
+  - 3. PATIENT'S BIRTH DATE and 24. A. DATE(S) OF SERVICE are box-based dates. Read the MM, DD, and YY/YYYY boxes left to right exactly as printed. Do not infer these dates from context.
+  - Do not use item 14, item 15, item 18, or signature dates for patients.hospitalAdmitDate, patients.hospitalReleaseDate, or patients.services.dos
+  - Each charge present in the column 24. F. $ CHARGES of the table (Having items 24. A. - J.) accounts for one service object relative to the patient.
+  - cptCodes must always come from the fourth column of the table (Having items 24. A. - J.) present in the document under 24. D. PROCEDURES, SERVICES, OR SUPPLIES (Explain Unusual Circumstances) CPT/HCPCS portion.
+
   Extract the claim using the following category-specific rules:
-  - vendor: "33. BILLING PROVIDER INFO. The name of the service vendor / billing provider."
-  - facility: "On top of the main form. The name of the county jail that requested the service."
-  - invoiceNumber: "26. PATIENT'S ACCOUNT NO. The unique invoice or account number for the claim."
-  - taxId: "25. FEDERAL TAX I.D. NUMBER"
-  - patients.firstName: "2. PATIENT'S FIRST NAME (Last Name, First Name, Middle Initial)"
-  - patients.lastName: "2. PATIENT'S LAST NAME (Last Name, First Name, Middle Initial)"
-  - patients.middleName: "2. PATIENT'S MIDDLE NAME (Last Name, First Name, Middle Initial). Middle Name or Middle Initial with a dot, what ever is present."
-  - patients.dob: "3. PATIENT'S BIRTH DATE (Based on CMS1500 doc standard, the date would appear as MMDDYY). Output in ISO format, YYYY-MM-DD."
-  - patients.physician: "31. SIGNATURE OF PHYSICIAN. The name of the treating physician."
-  - patients.gender: "3. SEX (Based on the CMS1500 doc standard it is a checkbox field. Valid values are M or F). Should be Extracted as a single char e.g. M, F, U."
-  - patients.hospitalAdmitDate: "24. A. FROM DATE OF SERVICE. The earliest date of service for the patient. (Based on CMS1500 doc standard, the date would appear as MMDDYY). ISO format, YYYY-MM-DD."
-  - patients.hospitalReleaseDate: "24. A. FROM DATE OF SERVICE. The latest date of service for the patient. (Based on CMS1500 doc standard, the date would appear as MMDDYY). ISO format, YYYY-MM-DD."
-  - patients.services.dos: "24. A. FROM DATE OF SERVICE. (Based on CMS1500 doc standard, the date would appear as MMDDYY). The Date of Service. ISO format, YYYY-MM-DD."
-  - patients.services.cptCode: "24. D. PROCEDURES, SERVICES, OR SUPPLIES (Explain Unusual Circumstances) CPT/HCPCS. The Current Procedural Terminology (CPT) code, 5 digits."
-  - patients.services.modifiers: '24. D. PROCEDURES, SERVICES, OR SUPPLIES (Explain Unusual Circumstances) MODIFIER The Procedure modifier that further qualifies the service provided. Modifiers appear in 4 boxes after the CPT/HCPCS code and there can be 4 total modifiers each of them 2 characters long. e.g. "LT" or "25 RT"'
-  - patients.services.charge: "24. F. CHARGES. The amount should be represented (in cents) as a valid integer, no spaces, no commas, no currency symbols, only numeric characters."
+  - vendor: 33. BILLING PROVIDER INFO & PH #. Extract only the billing provider/vendor name. Do not include address lines or phone number.
+  - facility: The county jail or requesting facility shown at the top of the page.
+  - invoiceNumber: 26. PATIENT'S ACCOUNT NO. less than 20 characters.
+  - taxId: 25. FEDERAL TAX I.D. NUMBER. Extract the tax ID exactly as shown.
+  - patients.firstName, patients.lastName, patients.middleName: 2. PATIENT'S NAME (Last Name, First Name, Middle Initial). Split it into first, last, and middle exactly. If no middle name or initial is visible, return null.
+  - patients.dob: 3. PATIENT'S BIRTH DATE. Read the MM, DD, and YY/YYYY boxes in order and convert that visible date to YYYY-MM-DD.
+  - patients.physician: 31. SIGNATURE OF PHYSICIAN OR SUPPLIER INCLUDING DEGREES OR CREDENTIALS. Extract the physician name exactly as shown.
+  - patients.gender: 3. SEX. Return only M or F based on the checked sex box.
+  - patients.hospitalAdmitDate: 24. A. DATE(S) OF SERVICE. Use the earliest visible (from) date shown on the service rows and convert it to YYYY-MM-DD.
+  - patients.hospitalReleaseDate: 24. A. DATE(S) OF SERVICE. Use the latest visible (to) dates shown on the service rows and convert it to YYYY-MM-DD.
+  - patients.services.dos: 24. A. DATE(S) OF SERVICE. For each service row, use that same row's (from) date.
+  - patients.services.cptCode: 24. D. PROCEDURES, SERVICES, OR SUPPLIES (Explain Unusual Circumstances). Extract only the 5-character code from the CPT/HCPCS portion.
+  - patients.services.modifiers: 24. D. PROCEDURES, SERVICES, OR SUPPLIES (Explain Unusual Circumstances). Extract only the 2-character codes from the MODIFIERS portion. modifiers appear in 4 boxes following the CPT/HCPCS portion and there can be 4 total modifiers. If no modifiers are visible, return [].
+  - patients.services.charge: 24. F. $ CHARGES. Convert the dollar amount to integer cents with no commas, decimal points, or currency symbols in the final value.

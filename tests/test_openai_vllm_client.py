@@ -102,3 +102,31 @@ def test_vllm_guardrail_retries_with_structured_outputs_on_response_format_rejec
     assert "response_format" not in second_payload
     assert "structured_outputs" in second_payload
     assert "json" in second_payload["structured_outputs"]
+
+
+def test_vllm_client_can_send_images_before_text(monkeypatch, tmp_path: Path) -> None:
+    fake_client = FakeHTTPClient(
+        [
+            fake_response(
+                200,
+                json={"choices": [{"message": {"content": '{"patients": []}'}}], "usage": {}},
+            )
+        ]
+    )
+    monkeypatch.setattr(client_module.httpx, "Client", lambda timeout: fake_client)
+
+    image_path = tmp_path / "page.png"
+    image_path.write_bytes(b"png")
+    settings = Settings(
+        _env_file=None,
+        runpod_base_url="http://example.test/v1",
+        runpod_api_key="test-key",
+        multimodal_content_order="image_first",
+    )
+
+    with OpenAIVLLMClient(settings) as client:
+        response = client.complete(prompt="extract", image_paths=[image_path])
+
+    content = fake_client.requests[0]["json"]["messages"][0]["content"]
+    assert [part["type"] for part in content] == ["image_url", "text"]
+    assert response.metadata["multimodal_content_order"] == "image_first"

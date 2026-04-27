@@ -66,12 +66,6 @@ class PromptBuilder:
             f"{prompt.rstrip()}\n\n"
             "Please output the extracted information in exactly this JSON object shape:\n"
             f"{template_json}\n\n"
-            "Output rules:\n"
-            "- Return only one extracted claim JSON object.\n"
-            "- Do not return the JSON Schema.\n"
-            "- Do not wrap the output in markdown fences.\n"
-            "- Do not include ```json.\n"
-            "- Replace every placeholder value with an extracted value or null.\n"
         )
 
     @staticmethod

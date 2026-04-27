@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = 180.0
 
     use_vllm_json_guardrail: bool = False
+    multimodal_content_order: str = "text_first"
     qianfan_thinking_mode: bool = False
     gemma_thinking_mode: bool = False
     temperature: float = 0.0

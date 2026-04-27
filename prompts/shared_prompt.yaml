@@ -4,11 +4,3 @@ template: |
 
   Here is the extraction guidance for {document_class}:
   {context}
-
-  Rules:
-  - Extract only these fields.
-  - Use null when a scalar value is missing.
-  - Do not infer any other values that are not visible in the document.
-  - Dates in the document may be formatted as MM/DD/YYYY, MM-DD-YYYY, MMDDYY, or MMDDCCYY.
-  - Convert all dates in the response to ISO 8601 date format: YYYY-MM-DD.
-  - Charges must be integer US cents with no spaces, commas, decimal points, or currency symbols.

@@ -37,16 +37,18 @@ class OpenAIVLLMClient:
         request_id: str | None = None,
     ) -> ModelClientResponse:
         request_id = request_id or str(uuid.uuid4())
-        content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-        for image_path in image_paths:
-            content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {
-                        "url": _png_data_uri(Path(image_path)),
-                    },
-                }
-            )
+        image_content = [_image_content(Path(image_path)) for image_path in image_paths]
+        content_order = _multimodal_content_order(self.settings)
+        if content_order == "image_first":
+            content: list[dict[str, Any]] = [
+                *image_content,
+                {"type": "text", "text": prompt},
+            ]
+        else:
+            content = [
+                {"type": "text", "text": prompt},
+                *image_content,
+            ]
 
         payload: dict[str, Any] = {
             "model": self.settings.model_name,
@@ -86,6 +88,7 @@ class OpenAIVLLMClient:
                 "model": self.settings.model_name,
                 "client_e2e_latency_s": elapsed_seconds,
                 "image_count": len(image_paths),
+                "multimodal_content_order": content_order,
                 "temperature": self.settings.temperature,
                 "max_tokens": self.settings.max_tokens,
                 "use_vllm_json_guardrail": self.settings.use_vllm_json_guardrail,
@@ -99,6 +102,24 @@ def _png_data_uri(path: Path) -> str:
     with path.open("rb") as file:
         encoded = base64.b64encode(file.read()).decode("ascii")
     return f"data:image/png;base64,{encoded}"
+
+
+def _image_content(path: Path) -> dict[str, Any]:
+    return {
+        "type": "image_url",
+        "image_url": {
+            "url": _png_data_uri(path),
+        },
+    }
+
+
+def _multimodal_content_order(settings: Settings) -> str:
+    value = settings.multimodal_content_order.strip().lower()
+    if value in {"image_first", "text_first"}:
+        return value
+    raise ValueError(
+        "CLAIMBENCH_MULTIMODAL_CONTENT_ORDER must be `text_first` or `image_first`"
+    )
 
 
 def _extract_message_text(response_json: dict[str, Any]) -> str:
