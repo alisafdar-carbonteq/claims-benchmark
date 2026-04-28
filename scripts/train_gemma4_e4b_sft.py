@@ -12,10 +12,10 @@ def main() -> None:
     args = parse_args()
     train_dataset, eval_dataset = load_gemma_datasets(args.dataset_id)
 
-    import torch
-    from trl import SFTConfig, SFTTrainer
     from unsloth import FastVisionModel
     from unsloth.trainer import UnslothVisionDataCollator
+    import torch
+    from trl import SFTConfig, SFTTrainer
 
     model, processor = FastVisionModel.from_pretrained(
         args.base_model,

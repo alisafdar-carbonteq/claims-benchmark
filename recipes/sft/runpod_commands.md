@@ -165,9 +165,24 @@ uv venv /workspace/venvs/gemma-sft --python 3.11
 source /workspace/venvs/gemma-sft/bin/activate
 uv pip install -U pip wheel packaging ninja
 uv pip install -e .
+uv pip install --index-url https://download.pytorch.org/whl/cu128 \
+  "torch==2.10.0" \
+  "torchvision==0.25.0" \
+  "torchaudio==2.10.0"
 uv pip install -U "unsloth[colab-new] @ git+https://github.com/unslothai/unsloth.git"
 uv pip install --no-deps "transformers==5.5.0"
-uv pip install -U datasets trl peft accelerate bitsandbytes wandb huggingface_hub pillow pymupdf orjson pyyaml hf_transfer
+uv pip install -U datasets trl peft accelerate wandb huggingface_hub pillow pymupdf orjson pyyaml hf_transfer
+uv pip install --force-reinstall --no-deps "bitsandbytes==0.49.2"
+
+python - <<'PY'
+import torch
+import torchvision
+import bitsandbytes as bnb
+
+print("torch", torch.__version__, "cuda", torch.version.cuda, "available", torch.cuda.is_available())
+print("torchvision", torchvision.__version__)
+print("bitsandbytes", bnb.__version__)
+PY
 
 hf auth login --token "$HF_TOKEN"
 hf auth whoami
