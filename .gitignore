@@ -17,6 +17,9 @@ data/processed/rendered/
 data/runs/
 data/raw/
 data/processed/
+data/sft/
+
+wandb/
 
 src/claimbench/report_templates/__marimo__
 .claimbench-review/

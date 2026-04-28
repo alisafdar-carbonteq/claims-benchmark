@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
+import re
 from typing import Any
 
 import orjson
@@ -24,7 +26,7 @@ def main(
     except ImportError as exc:
         raise RuntimeError("Install `datasets` to materialize Hugging Face datasets.") from exc
 
-    dataset = load_dataset(dataset_id)
+    dataset = load_dataset(dataset_id, token=os.environ.get("HF_TOKEN") or None)
     selected_splits = splits or list(dataset.keys())
     image_root = image_dir or output_dir / "images"
 
@@ -38,11 +40,13 @@ def main(
         rows = []
         for index, row in enumerate(dataset[split]):
             row = dict(row)
+            image_values = _row_image_values(row)
             row["images"] = [
                 _materialize_image(image, image_root / split, row.get("sample_id"), index, image_index)
-                for image_index, image in enumerate(row.get("images") or [])
+                for image_index, image in enumerate(image_values)
             ]
             row["messages"] = _rewrite_message_image_paths(row.get("messages"), row["images"])
+            _drop_hub_image_columns(row)
             rows.append(row)
 
         path = output_dir / f"{split}.jsonl"
@@ -84,6 +88,24 @@ def _materialize_image(
     raise TypeError(f"Unsupported image value in dataset: {type(image)!r}")
 
 
+def _row_image_values(row: dict[str, Any]) -> list[Any]:
+    hub_images = [
+        row[column]
+        for column in sorted(row)
+        if _is_hub_image_column(column) and row.get(column) is not None
+    ]
+    if hub_images:
+        return hub_images
+    return list(row.get("images") or [])
+
+
+def _drop_hub_image_columns(row: dict[str, Any]) -> None:
+    for key in list(row):
+        if _is_hub_image_column(key):
+            row.pop(key)
+    row.pop("image_count", None)
+
+
 def _rewrite_message_image_paths(messages: Any, image_paths: list[str]) -> Any:
     if not isinstance(messages, list):
         return messages
@@ -116,6 +138,10 @@ def _rewrite_message_image_paths(messages: Any, image_paths: list[str]) -> Any:
 
 def _safe_name(value: str) -> str:
     return "".join(char if char.isalnum() or char in {"-", "_"} else "-" for char in value)
+
+
+def _is_hub_image_column(value: str) -> bool:
+    return re.fullmatch(r"image_\d{3}", value) is not None
 
 
 if __name__ == "__main__":

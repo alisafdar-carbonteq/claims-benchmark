@@ -5,12 +5,16 @@ description = "Local benchmark runner for medical claim extraction models."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "datasets>=4.8.5",
     "google-genai>=1.69.0",
+    "hf-transfer>=0.1.9",
     "httpx>=0.28.1",
+    "huggingface-hub>=1.12.0",
     "matplotlib>=3.10.8",
     "numpy>=2.4.4",
     "orjson>=3.11.8",
     "pandas>=3.0.2",
+    "pillow>=12.2.0",
     "plotly>=6.7.0",
     "pydantic>=2.12.5",
     "pydantic-settings>=2.13.1",
@@ -19,6 +23,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "rich>=14.3.4",
     "typer>=0.24.1",
+    "wandb>=0.26.1",
 ]
 
 [dependency-groups]

@@ -8,7 +8,6 @@ model:
 
 dataset:
   local_dir: data/sft/fch-cms1500/gemma
-  validation_jsonl: data/sft/fch-cms1500/claimbench_validation.jsonl
   split_seed: 3407
   train_ratio: 0.8
   validation_ratio: 0.2
@@ -51,4 +50,5 @@ runpod:
     - HF_TOKEN
     - WANDB_API_KEY
     - WANDB_PROJECT=claimbench-sft
+    - WANDB_ENTITY=carbonteq
     - HF_HUB_ENABLE_HF_TRANSFER=1

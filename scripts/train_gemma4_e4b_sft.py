@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import argparse
+from io import BytesIO
+import os
 from pathlib import Path
+import re
 from typing import Any
 
 
@@ -16,6 +19,7 @@ def main() -> None:
 
     model, processor = FastVisionModel.from_pretrained(
         args.base_model,
+        max_seq_length=args.max_length,
         load_in_4bit=args.load_in_4bit,
         use_gradient_checkpointing="unsloth",
     )
@@ -47,7 +51,7 @@ def main() -> None:
         model=model,
         train_dataset=train_dataset,
         eval_dataset=eval_dataset,
-        processing_class=processor.tokenizer,
+        processing_class=processor,
         data_collator=data_collator,
         args=SFTConfig(
             output_dir=args.output_dir,
@@ -71,6 +75,7 @@ def main() -> None:
             bf16=args.bf16,
             fp16=args.fp16,
             report_to="wandb" if args.wandb else "none",
+            run_name=args.run_name or None,
             remove_unused_columns=False,
             dataset_text_field="",
             dataset_kwargs={"skip_prepare_dataset": True},
@@ -141,6 +146,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bf16", action="store_true", default=False)
     parser.add_argument("--fp16", action="store_true", default=False)
     parser.add_argument("--wandb", action="store_true", default=False)
+    parser.add_argument("--run-name", default="")
     parser.add_argument("--max-length", type=int, default=8192)
     parser.add_argument("--resize", default="max")
     parser.add_argument("--instruction-part", default="<|turn>user\n")
@@ -162,7 +168,7 @@ def load_gemma_datasets(dataset_id: str) -> tuple[Any, Any]:
             data_files = {"train": str(path)}
         raw = load_dataset("json", data_files=data_files)
     else:
-        raw = load_dataset(dataset_id)
+        raw = load_dataset(dataset_id, token=os.environ.get("HF_TOKEN") or None)
 
     train = GemmaConversationDataset(raw["train"])
     validation_split = raw.get("validation")
@@ -203,6 +209,14 @@ class GemmaConversationDataset:
 
 
 def _example_images(example: dict[str, Any]) -> list[Any]:
+    hub_images = [
+        _coerce_image(example[column])
+        for column in sorted(example)
+        if _is_hub_image_column(column) and example.get(column) is not None
+    ]
+    if hub_images:
+        return hub_images
+
     images = example.get("images")
     if images:
         return [_coerce_image(image) for image in images]
@@ -220,7 +234,15 @@ def _coerce_image(value: Any) -> Any:
         from PIL import Image
 
         return Image.open(value["path"]).convert("RGB")
+    if isinstance(value, dict) and value.get("bytes"):
+        from PIL import Image
+
+        return Image.open(BytesIO(value["bytes"])).convert("RGB")
     return value
+
+
+def _is_hub_image_column(value: str) -> bool:
+    return re.fullmatch(r"image_\d{3}", value) is not None
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import csv
-from collections.abc import Callable, Iterable, Sequence as SequenceABC
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import ceil
 from pathlib import Path
@@ -16,7 +16,6 @@ from claimbench.adapters.dataset.pdf_renderer import render_pdf_to_pngs
 from claimbench.adapters.inference.prompt_builder import PromptBuilder
 from claimbench.schemas.claim import Claim
 from claimbench.utils.jsonl import read_jsonl, write_jsonl
-from claimbench.utils.paths import relative_posix_path
 
 
 FCH_CMS1500_RAW_ROOT = Path("data/raw/FCH-Dataset/Total-Predicted-Claims/CMS-1500")
@@ -161,7 +160,6 @@ def build_fch_cms1500_sft_dataset(
         seed=seed,
     )
 
-    canonical_by_split: dict[str, list[dict[str, Any]]] = {"train": [], "validation": []}
     gemma_by_split: dict[str, list[dict[str, Any]]] = {"train": [], "validation": []}
     qianfan_by_split: dict[str, list[dict[str, Any]]] = {"train": [], "validation": []}
     rendered_image_count = 0
@@ -180,22 +178,19 @@ def build_fch_cms1500_sft_dataset(
         )
         rendered_image_count += len(image_paths)
 
-        canonical_row = _claimbench_row(row, image_paths, split=split, render_dpi=render_dpi)
-        canonical_by_split[split].append(canonical_row)
         gemma_by_split[split].append(_gemma_row(row, image_paths, prompt_text, split=split))
         qianfan_by_split[split].append(_qianfan_row(row, image_paths, prompt_text, split=split))
 
     files = _write_outputs(
         output,
-        canonical_by_split=canonical_by_split,
         gemma_by_split=gemma_by_split,
         qianfan_by_split=qianfan_by_split,
     )
     return SFTDatasetBuildResult(
         output_root=output,
         total_rows=len(rows),
-        train_rows=len(canonical_by_split["train"]),
-        validation_rows=len(canonical_by_split["validation"]),
+        train_rows=len(gemma_by_split["train"]),
+        validation_rows=len(gemma_by_split["validation"]),
         rendered_image_count=rendered_image_count,
         files=files,
     )
@@ -204,13 +199,13 @@ def build_fch_cms1500_sft_dataset(
 def push_sft_datasets_to_hub(
     *,
     output_root: Path | str = FCH_CMS1500_SFT_ROOT,
-    canonical_repo_id: str | None = None,
     gemma_repo_id: str | None = None,
     qianfan_repo_id: str | None = None,
     private: bool = True,
+    max_shard_size: str = "100MB",
 ) -> dict[str, str]:
     try:
-        from datasets import Dataset, DatasetDict, Image, Sequence
+        from datasets import Dataset, DatasetDict, Image
     except ImportError as exc:
         raise RuntimeError(
             "Install `datasets` to push SFT datasets to Hugging Face Hub."
@@ -219,22 +214,21 @@ def push_sft_datasets_to_hub(
     output = Path(output_root)
     pushed: dict[str, str] = {}
 
-    if canonical_repo_id:
-        dataset = _dataset_dict_from_jsonl(output / "canonical")
-        dataset.push_to_hub(canonical_repo_id, private=private)
-        pushed["canonical"] = canonical_repo_id
-
     for name, repo_id in (("gemma", gemma_repo_id), ("qianfan", qianfan_repo_id)):
         if not repo_id:
             continue
-        dataset = _dataset_dict_from_jsonl(output / name)
-        dataset = DatasetDict(
-            {
-                split: Dataset.from_list(list(rows)).cast_column("images", Sequence(Image()))
-                for split, rows in dataset.items()
-            }
-        )
-        dataset.push_to_hub(repo_id, private=private)
+        rows_by_split = _jsonl_rows_by_split(output / name)
+        max_images = _max_image_count(rows_by_split.values())
+        image_columns = _hub_image_columns(max_images)
+        dataset = DatasetDict()
+        for split, rows in rows_by_split.items():
+            split_dataset = Dataset.from_list(
+                [_hub_upload_row(row, image_columns) for row in rows]
+            )
+            for column in image_columns:
+                split_dataset = split_dataset.cast_column(column, Image())
+            dataset[split] = split_dataset
+        dataset.push_to_hub(repo_id, private=private, max_shard_size=max_shard_size)
         pushed[name] = repo_id
 
     return pushed
@@ -254,40 +248,76 @@ def _dataset_dict_from_jsonl(directory: Path) -> Any:
     )
 
 
-def _claimbench_row(
-    row: FCHClaimRow,
-    image_paths: SequenceABC[Path],
-    *,
-    split: str,
-    render_dpi: int,
-) -> dict[str, Any]:
+def _jsonl_rows_by_split(directory: Path) -> dict[str, list[dict[str, Any]]]:
     return {
-        "sample_id": f"cms-1500_{row.pdf_claim_id}",
-        "pdfClaimId": row.pdf_claim_id,
-        "category": "cms-1500",
-        "prompt_category": "cms-1500",
-        "image_paths": [relative_posix_path(path) for path in image_paths],
-        "ground_truth": row.ground_truth,
-        "schema_name": "claim",
-        "metadata": {
-            "split": split,
-            "page_count": len(image_paths),
-            "source_pdf_path": relative_posix_path(row.pdf_path),
-            "raw_category": "CMS-1500",
-            "documentClass": row.document_class,
-            "category_source": "fch_dataset",
-            "csv_path": relative_posix_path(row.csv_path),
-            "csv_row_number": row.csv_row_number,
-            "render_dpi": render_dpi,
-            "label_source": "prediction.originalExtractedFields",
-            "ground_truth_canonicalization_warnings": row.canonicalization_warnings,
-        },
+        "train": list(read_jsonl(directory / "train.jsonl")),
+        "validation": list(read_jsonl(directory / "validation.jsonl")),
     }
+
+
+def _max_image_count(split_rows: Iterable[list[dict[str, Any]]]) -> int:
+    return max(
+        (len(row.get("images") or []) for rows in split_rows for row in rows),
+        default=0,
+    )
+
+
+def _hub_image_columns(max_images: int) -> list[str]:
+    return [f"image_{index:03d}" for index in range(1, max_images + 1)]
+
+
+def _hub_upload_row(row: dict[str, Any], image_columns: list[str]) -> dict[str, Any]:
+    """Return a Hub-portable row with flat Image columns.
+
+    `datasets` can embed top-level `Image()` columns reliably. Embedding
+    `Sequence(Image())` currently fails for this dataset with a PyArrow
+    ChunkedArray error, so we store pages as image_001, image_002, ... and let
+    training/materialization code reconstruct the original `images` list.
+    """
+
+    image_values = list(row.get("images") or [])
+    image_refs = image_columns[: len(image_values)]
+    hub_row = dict(row)
+    hub_row["image_count"] = len(image_values)
+    hub_row["images"] = image_refs
+    hub_row["messages"] = _replace_message_image_values(row.get("messages"), image_refs)
+    for column, image_value in zip(image_columns, image_values, strict=False):
+        hub_row[column] = image_value
+    for column in image_columns[len(image_values) :]:
+        hub_row[column] = None
+    return hub_row
+
+
+def _replace_message_image_values(messages: Any, image_refs: list[str]) -> Any:
+    if not isinstance(messages, list):
+        return messages
+
+    next_image = 0
+    rewritten_messages = []
+    for message in messages:
+        if not isinstance(message, dict):
+            rewritten_messages.append(message)
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            rewritten_messages.append(message)
+            continue
+
+        rewritten_content = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "image":
+                image_ref = image_refs[next_image] if next_image < len(image_refs) else None
+                rewritten_content.append({**part, "image": image_ref})
+                next_image += 1
+            else:
+                rewritten_content.append(part)
+        rewritten_messages.append({**message, "content": rewritten_content})
+    return rewritten_messages
 
 
 def _gemma_row(
     row: FCHClaimRow,
-    image_paths: SequenceABC[Path],
+    image_paths: Iterable[Path],
     prompt: str,
     *,
     split: str,
@@ -316,7 +346,7 @@ def _gemma_row(
 
 def _qianfan_row(
     row: FCHClaimRow,
-    image_paths: SequenceABC[Path],
+    image_paths: Iterable[Path],
     prompt: str,
     *,
     split: str,
@@ -339,13 +369,11 @@ def _qianfan_row(
 def _write_outputs(
     output: Path,
     *,
-    canonical_by_split: dict[str, list[dict[str, Any]]],
     gemma_by_split: dict[str, list[dict[str, Any]]],
     qianfan_by_split: dict[str, list[dict[str, Any]]],
 ) -> dict[str, Path]:
     files: dict[str, Path] = {}
     for family, rows_by_split in (
-        ("canonical", canonical_by_split),
         ("gemma", gemma_by_split),
         ("qianfan", qianfan_by_split),
     ):
@@ -354,9 +382,6 @@ def _write_outputs(
             write_jsonl(path, rows)
             files[f"{family}_{split}"] = path
 
-    validation_path = output / "claimbench_validation.jsonl"
-    write_jsonl(validation_path, canonical_by_split["validation"])
-    files["claimbench_validation"] = validation_path
     return files
 
 

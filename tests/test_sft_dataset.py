@@ -9,6 +9,8 @@ import orjson
 from claimbench.sft.fch_cms1500 import (
     build_fch_cms1500_sft_dataset,
     deterministic_split_ids,
+    _hub_image_columns,
+    _hub_upload_row,
     unwrap_fch_ai_response,
 )
 from claimbench.utils.jsonl import read_jsonl
@@ -74,10 +76,16 @@ def test_build_fch_cms1500_sft_dataset_writes_model_formats(tmp_path: Path) -> N
     assert result.total_rows == 4
     assert result.train_rows == 3
     assert result.validation_rows == 1
+    assert set(result.files) == {
+        "gemma_train",
+        "gemma_validation",
+        "qianfan_train",
+        "qianfan_validation",
+    }
+    assert not (tmp_path / "sft" / "canonical").exists()
 
     gemma_rows = list(read_jsonl(result.files["gemma_train"]))
     qianfan_rows = list(read_jsonl(result.files["qianfan_train"]))
-    validation_rows = list(read_jsonl(result.files["claimbench_validation"]))
 
     assert gemma_rows
     gemma_user = gemma_rows[0]["messages"][0]
@@ -89,9 +97,32 @@ def test_build_fch_cms1500_sft_dataset_writes_model_formats(tmp_path: Path) -> N
     assert qianfan_rows[0]["messages"][0]["content"].startswith("<image>\n")
     assert qianfan_rows[0]["images"][0].endswith("/001.png")
 
-    assert validation_rows
-    assert validation_rows[0]["category"] == "cms-1500"
-    assert validation_rows[0]["metadata"]["split"] == "validation"
+
+def test_hub_upload_row_flattens_images_and_sanitizes_local_paths() -> None:
+    row = {
+        "sample_id": "cms-1500_doc-a",
+        "images": ["/tmp/page-001.png", "/tmp/page-002.png"],
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": "/tmp/page-001.png"},
+                    {"type": "image", "image": "/tmp/page-002.png"},
+                    {"type": "text", "text": "prompt"},
+                ],
+            }
+        ],
+    }
+
+    hub_row = _hub_upload_row(row, _hub_image_columns(3))
+
+    assert hub_row["image_count"] == 2
+    assert hub_row["images"] == ["image_001", "image_002"]
+    assert hub_row["image_001"] == "/tmp/page-001.png"
+    assert hub_row["image_002"] == "/tmp/page-002.png"
+    assert hub_row["image_003"] is None
+    assert hub_row["messages"][0]["content"][0]["image"] == "image_001"
+    assert hub_row["messages"][0]["content"][1]["image"] == "image_002"
 
 
 def _write_fch_csv(path: Path, rows: list[tuple[str, dict[str, Any]]]) -> None:
