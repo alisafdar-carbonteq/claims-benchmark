@@ -74,12 +74,21 @@ def main() -> None:
             seed=args.seed,
             bf16=args.bf16,
             fp16=args.fp16,
+            tf32=args.tf32,
             report_to="wandb" if args.wandb else "none",
             run_name=args.run_name or None,
             remove_unused_columns=False,
             dataset_text_field="",
             dataset_kwargs={"skip_prepare_dataset": True},
             max_length=args.max_length,
+            dataloader_num_workers=args.dataloader_num_workers,
+            dataloader_pin_memory=args.dataloader_pin_memory,
+            dataloader_persistent_workers=(
+                args.dataloader_persistent_workers and args.dataloader_num_workers > 0
+            ),
+            dataloader_prefetch_factor=(
+                args.dataloader_prefetch_factor if args.dataloader_num_workers > 0 else None
+            ),
         ),
     )
     trainer.train()
@@ -127,7 +136,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--finetune-vision-layers", action="store_true", default=False)
     parser.add_argument("--lora-r", type=int, default=32)
     parser.add_argument("--lora-alpha", type=int, default=64)
-    parser.add_argument("--lora-dropout", type=float, default=0.05)
+    parser.add_argument("--lora-dropout", type=float, default=0.0)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--epochs", type=float, default=3)
     parser.add_argument("--batch-size", type=int, default=2)
@@ -137,7 +146,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--lr-scheduler-type", default="cosine")
     parser.add_argument("--max-grad-norm", type=float, default=0.3)
     parser.add_argument("--weight-decay", type=float, default=0.01)
-    parser.add_argument("--optim", default="adamw_8bit")
+    parser.add_argument("--optim", default="adamw_torch_fused")
     parser.add_argument("--logging-steps", type=int, default=5)
     parser.add_argument("--save-steps", type=int, default=100)
     parser.add_argument("--eval-steps", type=int, default=100)
@@ -145,10 +154,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=3407)
     parser.add_argument("--bf16", action="store_true", default=False)
     parser.add_argument("--fp16", action="store_true", default=False)
+    parser.add_argument("--tf32", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--wandb", action="store_true", default=False)
     parser.add_argument("--run-name", default="")
     parser.add_argument("--max-length", type=int, default=8192)
     parser.add_argument("--resize", default="max")
+    parser.add_argument("--dataloader-num-workers", type=int, default=0)
+    parser.add_argument("--dataloader-prefetch-factor", type=int, default=2)
+    parser.add_argument(
+        "--dataloader-pin-memory",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--dataloader-persistent-workers",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     parser.add_argument("--instruction-part", default="<|turn>user\n")
     parser.add_argument("--response-part", default="<|turn>model\n")
     return parser.parse_args()

@@ -161,18 +161,39 @@ mkdir -p "${WANDB_DIR:-/workspace/wandb}"
 ```bash
 cd /workspace/claims-benchmark
 
+export UV_LINK_MODE=copy
+export HF_HUB_ENABLE_HF_TRANSFER=1
+export XDG_CACHE_HOME=/workspace/.cache
+export TORCHINDUCTOR_CACHE_DIR=/workspace/.cache/torchinductor
+export TRITON_CACHE_DIR=/workspace/.cache/triton
+mkdir -p /workspace/.cache/torchinductor /workspace/.cache/triton
+
 uv venv /workspace/venvs/gemma-sft --python 3.11
 source /workspace/venvs/gemma-sft/bin/activate
 uv pip install -U pip wheel packaging ninja
 uv pip install -e .
-uv pip install --index-url https://download.pytorch.org/whl/cu128 \
+uv pip install -U "unsloth[colab-new] @ git+https://github.com/unslothai/unsloth.git"
+uv pip install --no-deps "transformers==5.5.0"
+uv pip install wandb huggingface_hub pillow pymupdf orjson pyyaml hf_transfer
+uv pip install --force-reinstall --index-url https://download.pytorch.org/whl/cu130 \
   "torch==2.10.0" \
   "torchvision==0.25.0" \
   "torchaudio==2.10.0"
-uv pip install -U "unsloth[colab-new] @ git+https://github.com/unslothai/unsloth.git"
-uv pip install --no-deps "transformers==5.5.0"
-uv pip install -U datasets trl peft accelerate wandb huggingface_hub pillow pymupdf orjson pyyaml hf_transfer
 uv pip install --force-reinstall --no-deps "bitsandbytes==0.49.2"
+
+export LD_LIBRARY_PATH="$(python - <<'PY'
+import pathlib
+import site
+
+paths = []
+for base in site.getsitepackages():
+    nvidia_dir = pathlib.Path(base) / "nvidia"
+    if nvidia_dir.exists():
+        paths.extend(str(path) for path in nvidia_dir.glob("*/lib") if path.is_dir())
+
+print(":".join(paths))
+PY
+):${LD_LIBRARY_PATH:-}"
 
 python - <<'PY'
 import torch
@@ -182,6 +203,18 @@ import bitsandbytes as bnb
 print("torch", torch.__version__, "cuda", torch.version.cuda, "available", torch.cuda.is_available())
 print("torchvision", torchvision.__version__)
 print("bitsandbytes", bnb.__version__)
+PY
+
+python - <<'PY'
+import transformers
+import trl
+import peft
+import accelerate
+
+print("transformers", transformers.__version__)
+print("trl", trl.__version__)
+print("peft", peft.__version__)
+print("accelerate", accelerate.__version__)
 PY
 
 hf auth login --token "$HF_TOKEN"
@@ -200,11 +233,16 @@ python scripts/train_gemma4_e4b_sft.py \
   --hub-merged-id "$HF_NAMESPACE/gemma4-e4b-cms1500-merged" \
   --lora-r 32 \
   --lora-alpha 64 \
+  --lora-dropout 0 \
   --learning-rate 1e-4 \
   --epochs 3 \
-  --batch-size 2 \
-  --grad-accum 16 \
+  --batch-size 4 \
+  --eval-batch-size 2 \
+  --grad-accum 8 \
+  --optim adamw_torch_fused \
+  --dataloader-num-workers 0 \
   --bf16 \
+  --tf32 \
   --no-private \
   --run-name gemma4-e4b-cms1500-sft \
   --wandb
