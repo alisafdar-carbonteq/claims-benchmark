@@ -1,0 +1,72 @@
+run:
+  name: gemma4-e4b-fch-cms1500-lora-v1
+  seed: 3407
+  output_dir: /workspace/outputs/gemma4-e4b-fch-cms1500-lora-v1
+
+dataset:
+  manifest: hf://carbonteq/fch-cms1500-generic-sft/sft_dataset_manifest.json
+  train_split: train
+  validation_split: validation
+
+model:
+  id: unsloth/gemma-4-E4B-it
+  profile: gemma4_e4b_vlm
+  dtype: bf16
+  max_length: 8192
+  load_in_4bit: false
+  finetune_vision_layers: false
+
+formatter:
+  name: gemma_vision_messages
+
+fine_tune:
+  method: lora
+  r: 32
+  alpha: 64
+  dropout: 0.0
+  target_modules: all-linear
+
+platform:
+  name: unsloth_vision_trl
+  trainer: trl_sft
+  response_only_loss:
+    enabled: true
+    instruction_part: "<|turn>user\n"
+    response_part: "<|turn>model\n"
+  training:
+    epochs: 3
+    per_device_train_batch_size: 4
+    per_device_eval_batch_size: 2
+    gradient_accumulation_steps: 8
+    learning_rate: 1.0e-4
+    warmup_ratio: 0.03
+    lr_scheduler_type: cosine
+    max_grad_norm: 0.3
+    weight_decay: 0.01
+    optim: adamw_torch_fused
+    bf16: true
+    tf32: true
+    dataloader_num_workers: 0
+    dataloader_prefetch_factor: 2
+    dataloader_pin_memory: true
+    dataloader_persistent_workers: true
+    logging_steps: 5
+    save_steps: 100
+    eval_steps: 100
+    save_total_limit: 3
+
+tracking:
+  name: wandb
+  project: claimbench-sft
+  entity: carbonteq
+
+publishing:
+  name: hf_hub
+  adapter_repo: hf://carbonteq/gemma4-e4b-fch-cms1500-adapter
+  merged_repo: hf://carbonteq/gemma4-e4b-fch-cms1500-merged
+  private: true
+
+container:
+  profile: cuda126-py311-unsloth
+  image: ghcr.io/carbonteq/claimbench-sft-gemma4-e4b:replace-with-git-sha
+  workspace: /workspace

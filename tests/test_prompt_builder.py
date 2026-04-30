@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from importlib import resources
 
-from claimbench.adapters.inference.prompt_builder import PromptBuilder
-from claimbench.config.categories import SLUG_TO_PROMPT_FILE
+from claimbench_core.infrastructure.services.yaml_prompt_repository import PromptBuilder
+from claimbench_core.infrastructure.services.categories import SLUG_TO_PROMPT_FILE
 
 
 def test_all_category_prompts_build() -> None:
@@ -29,7 +30,8 @@ def test_category_prompts_do_not_use_ambiguous_missing_value_wording() -> None:
         "not present",
     )
 
-    for path in Path("prompts").glob("*.yaml"):
+    prompts_root = Path(str(resources.files("claimbench_core.resources.prompts")))
+    for path in prompts_root.glob("*.yaml"):
         text = path.read_text(encoding="utf-8").lower()
         for phrase in banned_phrases:
             assert phrase not in text, f"{path} contains ambiguous phrase: {phrase}"

@@ -6,14 +6,14 @@ from typing import Any
 
 import orjson
 
-from claimbench.sft.fch_cms1500 import (
+from claimbench_data.infrastructure.services.fch_cms1500_sft_dataset_builder import (
     build_fch_cms1500_sft_dataset,
     deterministic_split_ids,
     _hub_image_columns,
     _hub_upload_row,
     unwrap_fch_ai_response,
 )
-from claimbench.utils.jsonl import read_jsonl
+from claimbench_core.utils.jsonl import read_jsonl
 
 
 def test_unwrap_fch_ai_response_extracts_original_fields() -> None:
@@ -43,7 +43,7 @@ def test_deterministic_split_ids_is_stable_and_disjoint() -> None:
     assert train_a | validation_a == set(ids)
 
 
-def test_build_fch_cms1500_sft_dataset_writes_model_formats(tmp_path: Path) -> None:
+def test_build_fch_cms1500_sft_dataset_writes_generic_rows_and_manifest(tmp_path: Path) -> None:
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     csv_path = raw_dir / "CMS1500_documents.csv"
@@ -76,26 +76,17 @@ def test_build_fch_cms1500_sft_dataset_writes_model_formats(tmp_path: Path) -> N
     assert result.total_rows == 4
     assert result.train_rows == 3
     assert result.validation_rows == 1
-    assert set(result.files) == {
-        "gemma_train",
-        "gemma_validation",
-        "qianfan_train",
-        "qianfan_validation",
-    }
+    assert set(result.files) == {"train", "validation", "manifest"}
     assert not (tmp_path / "sft" / "canonical").exists()
+    assert result.manifest_path.exists()
 
-    gemma_rows = list(read_jsonl(result.files["gemma_train"]))
-    qianfan_rows = list(read_jsonl(result.files["qianfan_train"]))
+    rows = list(read_jsonl(result.files["train"]))
 
-    assert gemma_rows
-    gemma_user = gemma_rows[0]["messages"][0]
-    assert gemma_user["role"] == "user"
-    assert [part["type"] for part in gemma_user["content"]][:2] == ["image", "text"]
-    assert gemma_rows[0]["messages"][1]["content"][0]["text"] == gemma_rows[0]["target_json"]
-
-    assert qianfan_rows
-    assert qianfan_rows[0]["messages"][0]["content"].startswith("<image>\n")
-    assert qianfan_rows[0]["images"][0].endswith("/001.png")
+    assert rows
+    assert rows[0]["prompt_id"] == "cms-1500"
+    assert rows[0]["target_json"]
+    assert rows[0]["images"][0].endswith("/001.png")
+    assert "messages" not in rows[0]
 
 
 def test_hub_upload_row_flattens_images_and_sanitizes_local_paths() -> None:

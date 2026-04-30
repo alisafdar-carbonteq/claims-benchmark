@@ -7,8 +7,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from claimbench.review_app.app import create_app
-from claimbench.review_app.service import ReviewAppError, ReviewAppService, _variant_label
+from claimbench_review.presentation.http.app import create_app
+from claimbench_review.application.services.review_query_service import ReviewAppError, _variant_label
+from claimbench_review.infrastructure.services.review_application_factory import default_review_application
 
 
 def test_review_app_loads_document_detail_and_recomputed_prompt(tmp_path: Path) -> None:
@@ -50,7 +51,7 @@ def test_review_app_loads_document_detail_and_recomputed_prompt(tmp_path: Path) 
 
 def test_review_app_serves_only_declared_pdf_and_rejects_path_traversal(tmp_path: Path) -> None:
     repo = _fixture_repo(tmp_path)
-    service = ReviewAppService(repo)
+    service = default_review_application(repo)
     with pytest.raises(ReviewAppError):
         service.list_runs("../outside")
 

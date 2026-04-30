@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from claimbench.use_cases.generate_plots import generate_plots
+from claimbench_report.infrastructure.services.run_plot_service import generate_plots
 
 
 def test_generate_plots_writes_null_safety_outputs(tmp_path: Path) -> None:

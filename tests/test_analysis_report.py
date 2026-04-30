@@ -6,7 +6,7 @@ from typing import Any
 import orjson
 import pytest
 
-from claimbench.use_cases.generate_analysis_report import (
+from claimbench_report.infrastructure.services.analysis_report_service import (
     REPORT_CONFIG_FILENAME,
     REPORT_NOTEBOOK_FILENAME,
     generate_analysis_report,
@@ -123,8 +123,6 @@ def _write_run(run_dir: Path, *, model_name: str = "model-a") -> None:
         run_dir / "latency_metrics.json",
         {"server_e2e_latency_s": {"count": 1, "p50": 1.0, "p90": 1.0, "p95": 1.0}},
     )
-    _write_json(run_dir / "cost_metrics.json", {"cost_per_doc": 0.1})
-
 
 def _write_json(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)

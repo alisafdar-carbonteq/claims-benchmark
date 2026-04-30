@@ -7,15 +7,18 @@ from pathlib import Path
 import orjson
 import pytest
 
-from claimbench.adapters.dataset import dataset_normalizer
-from claimbench.adapters.dataset.csv_ground_truth_reader import find_category_csv, read_ground_truth_rows
-from claimbench.config.categories import (
+from claimbench_data.infrastructure.services import dataset_normalizer
+from claimbench_data.infrastructure.services.csv_ground_truth_reader import find_category_csv, read_ground_truth_rows
+from claimbench_core.infrastructure.services.categories import (
     RAW_TO_SLUG,
     prompt_slug_for_document_class,
     slug_for_raw_category,
 )
-from claimbench.config.settings import Settings
-from claimbench.use_cases.build_dataset import build_dataset
+from claimbench_core.infrastructure.services.settings import Settings
+from claimbench_data.infrastructure.services.data_application_factory import (
+    build_sample_evaluation_datasets,
+    default_data_application,
+)
 
 
 RAW_SAMPLE_A = Path("data/raw/sample-a")
@@ -135,7 +138,10 @@ def test_named_sample_build_writes_separate_outputs(
     _write_minimal_sample(tmp_path, "sample-b", raw_category="CMS-1500", document_class="CMS1500")
     _write_minimal_sample(tmp_path, "sample-c", raw_category="GDS", document_class="GDS")
 
-    results = build_dataset(Settings(_env_file=None, data_root=str(tmp_path)))
+    results = build_sample_evaluation_datasets(
+        default_data_application(),
+        Settings(_env_file=None, data_root=str(tmp_path)),
+    )
 
     assert [result.output_path for result in results] == [
         tmp_path / "processed" / "sample-a" / "dataset.jsonl",

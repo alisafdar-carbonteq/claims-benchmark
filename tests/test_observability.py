@@ -1,14 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
-from claimbench.adapters.observability.cost import (
-    CostInputs,
-    GoogleGenAICostInputs,
-    compute_cost_metrics,
-    compute_google_genai_cost_metrics,
-)
-from claimbench.adapters.observability.vllm_metrics import (
+from claimbench_benchmark.infrastructure.services.vllm_server_latency_collector import (
     diff_single_request,
     parse_metric_snapshot,
     summarize_client_latency,
@@ -48,50 +40,6 @@ def test_vllm_metric_diff_marks_ambiguous_when_count_jumps() -> None:
 
     assert diff["server_e2e_latency_s"] is None
     assert diff["server_metrics_ambiguous"] is True
-
-
-def test_cost_formulas() -> None:
-    metrics = compute_cost_metrics(
-        CostInputs(
-            pod_compute_seconds=100,
-            pod_rate_per_second=0.01,
-            storage_proration_usd=0.25,
-            total_docs=5,
-            total_output_tokens=2500,
-            model_name="model",
-            started_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            ended_at=datetime(2026, 1, 1, 0, 1, 40, tzinfo=timezone.utc),
-        )
-    )
-
-    assert metrics["benchmark_run_cost_usd"] == 1.25
-    assert metrics["cost_per_doc"] == 0.25
-    assert metrics["cost_per_1k_output_tokens"] == 0.5
-
-
-def test_google_genai_cost_formulas() -> None:
-    metrics = compute_google_genai_cost_metrics(
-        GoogleGenAICostInputs(
-            total_docs=4,
-            total_input_tokens=1_000_000,
-            total_visible_output_tokens=10_000,
-            total_billable_output_tokens=20_000,
-            total_thinking_tokens=10_000,
-            input_token_rate_per_1m=0.50,
-            output_token_rate_per_1m=3.00,
-            model_name="gemma-4-31b-it",
-            thinking_level="high",
-            media_resolution="medium",
-        )
-    )
-
-    assert metrics["pricing_mode"] == "google_generative_ai_token_usage"
-    assert metrics["thinking_level"] == "high"
-    assert metrics["input_cost_usd"] == 0.50
-    assert metrics["output_cost_usd"] == 0.06
-    assert metrics["benchmark_run_cost_usd"] == 0.56
-    assert metrics["cost_per_doc"] == 0.14
-    assert round(metrics["cost_per_1k_billable_output_tokens"], 3) == 0.028
 
 
 def test_client_latency_summary() -> None:

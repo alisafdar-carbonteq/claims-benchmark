@@ -5,7 +5,7 @@ from typing import Any
 
 import orjson
 
-from claimbench.use_cases.generate_comparison_plots import (
+from claimbench_report.infrastructure.services.comparison_plot_service import (
     comparison_category_e2e_quantiles_frame,
     comparison_category_frame,
     comparison_frame,
@@ -233,7 +233,6 @@ def test_generate_comparison_plots_writes_expected_outputs(tmp_path: Path) -> No
     assert "quality_by_category_null_specificity.png" in names
     assert "latency_p50_p90_p95.png" in names
     assert "latency_by_category.png" in names
-    assert "cost_per_doc.png" in names
     assert (output_dir / "comparison_summary.csv").read_text().startswith("run_id,")
     assert (output_dir / "category_comparison_summary.csv").read_text().startswith("run_id,")
 
@@ -289,12 +288,6 @@ def _write_run(
         {
             "server_e2e_latency_s": _summary(server_e2e_p95),
             "client_e2e_latency_s": _summary(client_e2e_p95),
-        },
-    )
-    _write_json(
-        run_dir / "cost_metrics.json",
-        {
-            "cost_per_doc": 0.1,
         },
     )
     (run_dir / "category_metrics.csv").write_text(category_header + category_rows)

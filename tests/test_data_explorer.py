@@ -6,7 +6,7 @@ from typing import Any
 import orjson
 import pytest
 
-from claimbench.use_cases.data_explorer import (
+from claimbench_report.infrastructure.services.data_explorer_service import (
     discover_selectable_directories,
     load_comparison_analysis_bundle,
     load_data_explorer_bundle,
@@ -94,7 +94,7 @@ def test_loads_run_artifacts_processed_dataset_and_raw_inventory(tmp_path: Path)
 
 
 def test_load_comparison_analysis_bundle_aligns_with_comparison_frame(tmp_path: Path) -> None:
-    from claimbench.use_cases.generate_comparison_plots import (
+    from claimbench_report.infrastructure.services.comparison_plot_service import (
         comparison_frame,
         discover_complete_runs,
         select_latest_runs_by_variant,
@@ -209,7 +209,6 @@ def _write_run(run_dir: Path) -> None:
         },
     )
     _write_json(run_dir / "latency_metrics.json", {"latency_mode": "openai_vllm_server_metrics"})
-    _write_json(run_dir / "cost_metrics.json", {"cost_per_doc": 0.01})
     (run_dir / "category_metrics.csv").write_text(
         "key_precision,key_recall,key_f1,value_similarity_score,category,doc_count,tp,fp,fn\n"
         "0.9,0.7,0.8,0.6,cms-1500,1,8,1,3\n"

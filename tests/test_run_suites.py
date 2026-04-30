@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from claimbench.config.run_suites import comparison_plots_dir_for_suite, resolve_runs_suite_dir
+from claimbench_core.infrastructure.services.run_suites import comparison_plots_dir_for_suite, resolve_runs_suite_dir
 
 
 def test_resolve_runs_suite_defaults_under_data_runs(tmp_path: Path) -> None:

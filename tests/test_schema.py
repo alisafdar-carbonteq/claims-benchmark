@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from claimbench.schemas.claim import Claim, claim_json_schema
+from claimbench_core.domain.claim_schema import Claim, claim_json_schema
 
 
 def test_claim_schema_accepts_minimal_claim() -> None:
