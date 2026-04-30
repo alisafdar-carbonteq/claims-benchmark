@@ -1,6 +1,6 @@
 # ClaimBench Architecture
 
-ClaimBench uses a Carbonteq-aligned layered monorepo layout. `claimbench-core` defines shared schemas and artifact contracts. Functional packages own their workflows and depend on core contracts, not on each other’s implementation details.
+ClaimBench uses a Carbonteq-aligned layered monorepo layout. The system is split into independent packages that do not call each other directly; they exchange information through manifests, JSONL artifacts, run folders, model artifacts, and public CLIs. `claimbench-core` defines shared schemas and artifact contracts. Functional packages own their workflows and depend on core contracts, not on each other's implementation details.
 
 ## Package Layout
 
@@ -21,6 +21,8 @@ presentation/
 ```
 
 There are no `use_cases`, root `adapters`, root `contracts`, root `providers`, or root `cli` modules in functional packages. New developers should start from `application/workflows`, then inspect the ports used by the workflow, then add concrete implementations under `infrastructure/services`.
+
+The main rule is: workflows depend on abstractions, concrete adapters live in infrastructure, and packages communicate through artifacts rather than internal imports.
 
 ## Package Boundaries
 
@@ -49,6 +51,143 @@ flowchart LR
   EvalRun --> Review
 ```
 
+## claimbench-core
+
+Shared contracts package. It owns common schemas, manifests, prompt contracts, artifact references, and shared ABC ports. It must stay lightweight and must not depend on provider SDKs or other ClaimBench packages.
+
+Main abstractions:
+
+- Dataset and run manifests.
+- Prompt repository.
+- Artifact, dataset, run, publisher, clock, and ID ports.
+- Shared registry helper.
+
+```mermaid
+flowchart LR
+  Schemas["Schemas"] --> Contracts["Core contracts"]
+  Prompts["Prompt YAMLs"] --> Contracts
+  Contracts --> Packages["Used by all packages"]
+```
+
+## claimbench-data
+
+Builds clean datasets from raw PDFs and CSVs. It creates evaluation datasets for benchmarking and generic SFT datasets for training. It does not know about models, trainers, benchmarks, reports, or review UI.
+
+Main abstractions:
+
+- Raw dataset locator/reader.
+- Ground truth extractor.
+- Claim canonicalizer.
+- PDF renderer.
+- Split strategy.
+- Dataset writer and publisher.
+
+```mermaid
+flowchart LR
+  Raw["Raw PDFs + CSVs"] --> Locate["Locate/read raw data"]
+  Locate --> Extract["Extract ground truth"]
+  Extract --> Canonicalize["Canonicalize claims"]
+  Canonicalize --> Render["Render PDFs"]
+  Render --> Split["Split if SFT"]
+  Split --> Write["Write JSONL + manifest"]
+```
+
+## claimbench-benchmark
+
+Runs benchmark evaluation against any real inference target, such as vLLM, Google GenAI, or an already-served model. It computes predictions, quality metrics, and provider-specific latency only. It does not generate plots or cost artifacts.
+
+Main abstractions:
+
+- Benchmark run spec.
+- Inference provider.
+- Serving provider.
+- Model client.
+- Latency collector.
+- Response parser.
+- Scorer.
+- Benchmark run store.
+
+```mermaid
+flowchart LR
+  Spec["BenchmarkRunSpec"] --> Dataset["Load evaluation dataset"]
+  Dataset --> Provider["Resolve provider/client"]
+  Provider --> Predict["Run model predictions"]
+  Predict --> Parse["Parse responses"]
+  Parse --> Score["Score quality"]
+  Score --> Store["Write run artifacts + manifest"]
+```
+
+## claimbench-sft
+
+Runs reproducible SFT through typed recipes and container images. The GPU provider does not clone the repo. It only pulls a prebuilt image and runs `claimbench-sft train`.
+
+Main abstractions:
+
+- SFT run spec.
+- Dataset materializer.
+- Conversation formatter.
+- Fine-tune strategy.
+- Training platform.
+- Experiment tracker.
+- Model publisher.
+- Container builder.
+- SFT run manifest writer.
+
+```mermaid
+flowchart LR
+  Recipe["SFT recipe"] --> Spec["SftRunSpec"]
+  Spec --> Dataset["Load SFT manifest"]
+  Dataset --> Format["Format conversations"]
+  Format --> Platform["Training platform"]
+  Platform --> Track["Track metrics"]
+  Platform --> Publish["Publish weights"]
+  Publish --> Manifest["SftRunManifest"]
+```
+
+## claimbench-report
+
+Generates reports from completed benchmark runs. This is the only package that creates charts and report visuals. It reads run artifacts and produces report bundles.
+
+Main abstractions:
+
+- Run catalog.
+- Run selector.
+- Report data loader.
+- Chart renderer.
+- Report renderer.
+- Report bundle writer.
+
+```mermaid
+flowchart LR
+  Runs["Benchmark run folders"] --> Catalog["Load run catalog"]
+  Catalog --> Select["Select runs"]
+  Select --> Load["Load metrics"]
+  Load --> Charts["Render charts"]
+  Charts --> Report["Write report bundle"]
+```
+
+## claimbench-review
+
+Serves the prediction review API. It loads datasets, runs, PDFs, prompts, predictions, and review records. The React app consumes this API only.
+
+Main abstractions:
+
+- Review run catalog.
+- Dataset source.
+- Prompt repository.
+- Review record store.
+- PDF asset store.
+- Scoring service.
+
+```mermaid
+flowchart LR
+  API["FastAPI routes"] --> Workflows["Review workflows"]
+  Workflows --> Runs["Load runs"]
+  Workflows --> Dataset["Load dataset"]
+  Workflows --> PDF["Load PDFs"]
+  Workflows --> Records["Read/write reviews"]
+```
+
 ## Import Rules
 
 - `claimbench-sft` may import `claimbench-core`, but not data, benchmark, report, or review.
@@ -59,10 +198,6 @@ flowchart LR
 
 ## Design Decisions
 
-- Dataset exchange happens through manifests and artifacts, not internal builders.
-- Benchmark computes predictions, quality metrics, and provider-specific latency only.
-- Cost logic is removed.
-- Benchmark does not generate plots.
+- Cost logic is removed from the codebase.
 - SFT portability boundary is a Docker image built from package wheels, not a repository checkout.
 - Prompt YAMLs live in `claimbench-core/resources/prompts` so all packages can use one versioned prompt catalog.
-- Infrastructure adapters are intentionally grouped in one `infrastructure/services` directory per package for easier onboarding.
