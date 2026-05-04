@@ -11,18 +11,18 @@ domain/                     # entities, value objects, domain errors
 application/
   dto/                      # command/result/spec DTOs
   ports/                    # ABC ports, named *_port.py
-  workflows/                # orchestration, named *_workflow.py
+  workflow/                 # orchestration, named *_workflow.py
   services/                 # reusable application services and registries
-infrastructure/
+infra/
   services/                 # all concrete adapters, no nested adapter folders
-presentation/
+../presentation/<package>/
   cli/                      # Typer CLI entrypoints
   http/                     # FastAPI/HTTP entrypoints when needed
 ```
 
-There are no `use_cases`, root `adapters`, root `contracts`, root `providers`, or root `cli` modules in functional packages. New developers should start from `application/workflows`, then inspect the ports used by the workflow, then add concrete implementations under `infrastructure/services`.
+There are no `use_cases`, root `adapters`, root `contracts`, root `providers`, or root `cli` modules in functional packages. New developers should start from `application/workflow`, then inspect the ports used by the workflow, then add concrete implementations under `infra/services`.
 
-The main rule is: workflows depend on abstractions, concrete adapters live in infrastructure, and packages communicate through artifacts rather than internal imports.
+The main rule is: workflows depend on abstractions, concrete adapters live in `infra`, and packages communicate through artifacts rather than internal imports.
 
 ## Package Boundaries
 
@@ -194,7 +194,7 @@ flowchart LR
 - `claimbench-benchmark` may import `claimbench-core`, but not data builders, SFT, report, or review.
 - `claimbench-report` reads run artifacts and may use core contracts; it owns all charts.
 - `claimbench-review` may use core contracts and scoring services, but not data builders or SFT.
-- Provider SDKs stay inside `infrastructure/services`.
+- Provider SDKs stay inside `infra/services`.
 
 ## Design Decisions
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from claimbench_benchmark.infrastructure.services.claim_json_response_parser import parse_model_response
+from claimbench_benchmark.domain.claim_response_parser import parse_model_response
 
 
 def test_response_parser_recovers_markdown_fenced_json_but_keeps_raw_json_invalid() -> None:

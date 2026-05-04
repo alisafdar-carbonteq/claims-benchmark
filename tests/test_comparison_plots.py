@@ -5,7 +5,7 @@ from typing import Any
 
 import orjson
 
-from claimbench_report.infrastructure.services.comparison_plot_service import (
+from claimbench_report.infra.services.comparison_chart_renderer_adapter import (
     comparison_category_e2e_quantiles_frame,
     comparison_category_frame,
     comparison_frame,

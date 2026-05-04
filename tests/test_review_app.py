@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from claimbench_review.presentation.http.app import create_app
-from claimbench_review.application.services.review_query_service import ReviewAppError, _variant_label
-from claimbench_review.infrastructure.services.review_application_factory import default_review_application
+from presentation.claimbench_review.http.app import create_app
+from claimbench_review.application.workflow.review_application_workflow import ReviewAppError, _variant_label
+from claimbench_review.infra.services.review_application_factory import default_review_application
 
 
 def test_review_app_loads_document_detail_and_recomputed_prompt(tmp_path: Path) -> None:

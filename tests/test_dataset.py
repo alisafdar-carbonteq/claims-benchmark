@@ -7,15 +7,15 @@ from pathlib import Path
 import orjson
 import pytest
 
-from claimbench_data.infrastructure.services import dataset_normalizer
-from claimbench_data.infrastructure.services.csv_ground_truth_reader import find_category_csv, read_ground_truth_rows
-from claimbench_core.infrastructure.services.categories import (
+from claimbench_data.infra.services import dataset_normalizer_adapter
+from claimbench_data.infra.services.csv_ground_truth_reader_adapter import find_category_csv, read_ground_truth_rows
+from claimbench_core.domain.categories import (
     RAW_TO_SLUG,
     prompt_slug_for_document_class,
     slug_for_raw_category,
 )
-from claimbench_core.infrastructure.services.settings import Settings
-from claimbench_data.infrastructure.services.data_application_factory import (
+from claimbench_core.infra.config.settings import Settings
+from claimbench_data.infra.services.data_application_factory import (
     build_sample_evaluation_datasets,
     default_data_application,
 )
@@ -91,10 +91,10 @@ def test_sample_a_miscellaneous_uses_document_class_prompt_category(
     def fake_render_pdf_to_pngs(pdf_path: Path, output_dir: Path, *, dpi: int, overwrite: bool = False):
         return [Path(output_dir) / "001.png"]
 
-    monkeypatch.setattr(dataset_normalizer, "render_pdf_to_pngs", fake_render_pdf_to_pngs)
+    monkeypatch.setattr(dataset_normalizer_adapter, "render_pdf_to_pngs", fake_render_pdf_to_pngs)
 
     rows = list(
-        dataset_normalizer.iter_normalized_dataset_rows(
+        dataset_normalizer_adapter.iter_normalized_dataset_rows(
             RAW_SAMPLE_A,
             rendered_root=Path("data/processed/sample-a/rendered"),
             render_dpi=200,
@@ -133,7 +133,7 @@ def test_named_sample_build_writes_separate_outputs(
     def fake_render_pdf_to_pngs(pdf_path: Path, output_dir: Path, *, dpi: int, overwrite: bool = False):
         return [Path(output_dir) / "001.png"]
 
-    monkeypatch.setattr(dataset_normalizer, "render_pdf_to_pngs", fake_render_pdf_to_pngs)
+    monkeypatch.setattr(dataset_normalizer_adapter, "render_pdf_to_pngs", fake_render_pdf_to_pngs)
     _write_minimal_sample(tmp_path, "sample-a", raw_category="MISCELLANEOUS", document_class="ADAM_BRESSLER")
     _write_minimal_sample(tmp_path, "sample-b", raw_category="CMS-1500", document_class="CMS1500")
     _write_minimal_sample(tmp_path, "sample-c", raw_category="GDS", document_class="GDS")
@@ -177,7 +177,7 @@ def test_missing_pdf_failure(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         list(
-            dataset_normalizer.iter_normalized_dataset_rows(
+            dataset_normalizer_adapter.iter_normalized_dataset_rows(
                 tmp_path,
                 rendered_root=tmp_path / "rendered",
                 render_dpi=200,
@@ -193,7 +193,7 @@ def test_miscellaneous_requires_known_document_class(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Unknown documentClass"):
         list(
-            dataset_normalizer.iter_normalized_dataset_rows(
+            dataset_normalizer_adapter.iter_normalized_dataset_rows(
                 tmp_path,
                 rendered_root=tmp_path / "rendered",
                 render_dpi=200,

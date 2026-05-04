@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from claimbench_benchmark.infrastructure.services.vllm_server_latency_collector import (
+from claimbench_benchmark.infra.services.vllm_server_latency_collector_adapter import (
     diff_single_request,
     parse_metric_snapshot,
     summarize_client_latency,

@@ -34,14 +34,14 @@ Layout:
 
 - `application/dto/`: typed recipe/spec and training result DTOs.
 - `application/ports/`: ABC contracts for formatters, materializers, platforms, strategies, trackers, publishers, containers, and manifest writing.
-- `application/workflows/`: recipe validation, dry-run, training, and build-context orchestration.
+- `application/workflow/`: recipe validation, dry-run, training, and build-context orchestration.
 - `application/services/`: SFT adapter registry.
-- `infrastructure/services/`: concrete model formatters, trainer platforms, fine-tune strategies, trackers, publishers, materializers, and container builders.
-- `presentation/cli/`: CLI commands only.
+- `infra/services/`: concrete model formatters, trainer platforms, fine-tune strategies, trackers, publishers, materializers, and container builders.
+- sibling `src/presentation/claimbench_sft/cli/`: CLI commands only.
 
 Onboarding:
 
-- Add a new model formatter in `infrastructure/services` and register it in the SFT adapter registry.
-- Add a new trainer platform by implementing `TrainingPlatform` under `infrastructure/services`.
-- Add a new tracker or publisher as an ABC implementation under `infrastructure/services`.
+- Add a new model formatter in `infra/services` and register it in the SFT adapter registry.
+- Add a new trainer platform by implementing `TrainingPlatform` under `infra/services`.
+- Add a new tracker or publisher as an ABC implementation under `infra/services`.
 - Keep GPU-provider lifecycle outside this package; the portability boundary is the container image.

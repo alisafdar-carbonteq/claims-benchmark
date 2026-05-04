@@ -6,17 +6,17 @@ from typing import Any
 
 import orjson
 
-from claimbench_data.infrastructure.services.fch_cms1500_sft_dataset_builder import (
-    build_fch_cms1500_sft_dataset,
+from claimbench_data.infra.services.generic_sft_dataset_builder import (
+    build_generic_sft_dataset,
     deterministic_split_ids,
     _hub_image_columns,
     _hub_upload_row,
-    unwrap_fch_ai_response,
+    unwrap_ai_response_claim_payload,
 )
 from claimbench_core.utils.jsonl import read_jsonl
 
 
-def test_unwrap_fch_ai_response_extracts_original_fields() -> None:
+def test_unwrap_ai_response_claim_payload_extracts_original_fields() -> None:
     claim = {"vendor": "V", "facility": None, "invoiceNumber": None, "taxId": None, "patients": []}
     payload = {
         "prediction": {
@@ -25,8 +25,8 @@ def test_unwrap_fch_ai_response_extracts_original_fields() -> None:
         }
     }
 
-    assert unwrap_fch_ai_response(payload) == claim
-    assert unwrap_fch_ai_response(claim) == claim
+    assert unwrap_ai_response_claim_payload(payload) == claim
+    assert unwrap_ai_response_claim_payload(claim) == claim
 
 
 def test_deterministic_split_ids_is_stable_and_disjoint() -> None:
@@ -43,7 +43,7 @@ def test_deterministic_split_ids_is_stable_and_disjoint() -> None:
     assert train_a | validation_a == set(ids)
 
 
-def test_build_fch_cms1500_sft_dataset_writes_generic_rows_and_manifest(tmp_path: Path) -> None:
+def test_build_generic_sft_dataset_writes_generic_rows_and_manifest(tmp_path: Path) -> None:
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     csv_path = raw_dir / "CMS1500_documents.csv"
@@ -64,7 +64,7 @@ def test_build_fch_cms1500_sft_dataset_writes_generic_rows_and_manifest(tmp_path
         image_path.write_bytes(b"png")
         return [image_path]
 
-    result = build_fch_cms1500_sft_dataset(
+    result = build_generic_sft_dataset(
         csv_path=csv_path,
         output_root=tmp_path / "sft",
         render_dpi=300,

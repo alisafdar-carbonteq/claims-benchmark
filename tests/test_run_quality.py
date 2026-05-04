@@ -5,7 +5,7 @@ from pathlib import Path
 import orjson
 import pandas as pd
 
-from claimbench_benchmark.infrastructure.services.recompute_quality_service import evaluate_prediction_file
+from claimbench_benchmark.infra.services.recompute_quality_service import evaluate_prediction_file
 
 
 def test_run_quality_writes_null_field_metrics_csv(tmp_path: Path) -> None:

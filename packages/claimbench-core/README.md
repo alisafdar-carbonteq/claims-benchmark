@@ -9,7 +9,7 @@ Public modules:
 - `claimbench_core.domain`
 - `claimbench_core.application.ports`
 - `claimbench_core.application.services`
-- `claimbench_core.infrastructure.services`
+- `claimbench_core.infra.services`
 - `claimbench_core.resources.prompts`
 - `claimbench_core.utils`
 
@@ -18,5 +18,5 @@ Onboarding:
 - Add shared schemas or manifests in `domain/`.
 - Add shared ABC ports in `application/ports/`.
 - Add reusable framework-free helpers in `application/services/`.
-- Add config or resource-backed implementations in `infrastructure/services/`.
+- Add config or resource-backed implementations in `infra/services/`.
 - Add prompt YAMLs in `resources/prompts/`.

@@ -23,13 +23,13 @@ This package must not import model providers, SFT trainer platforms, report code
 
 Layout:
 
-- `application/workflows/`: dataset build and publish orchestration.
+- `application/workflow/`: dataset build and publish orchestration.
 - `application/ports/`: ABC contracts for readers, renderers, writers, splitters, and publishers.
-- `infrastructure/services/`: concrete CSV, PDF, local JSONL, split, and Hugging Face adapters.
-- `presentation/cli/`: CLI commands only.
+- `infra/services/`: concrete CSV, PDF, local JSONL, split, and Hugging Face adapters.
+- sibling `src/presentation/claimbench_data/cli/`: CLI commands only.
 
 Onboarding:
 
-- Add a new raw dataset reader by defining/using a port in `application/ports` and placing the concrete implementation in `infrastructure/services`.
-- Add a new dataset workflow in `application/workflows`.
-- Add new CLI flags in `presentation/cli/main.py`, keeping business logic in workflows.
+- Add a new raw dataset reader by defining/using a port in `application/ports` and placing the concrete implementation in `infra/services`.
+- Add a new dataset workflow in `application/workflow`.
+- Add new CLI flags in `src/presentation/claimbench_data/cli/main.py`, keeping business logic in workflows.

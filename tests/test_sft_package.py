@@ -3,7 +3,7 @@ from __future__ import annotations
 import inspect
 from pathlib import Path
 
-from claimbench_sft.infrastructure.services.wheelhouse_container_builder import BuildContextPlanner, DockerfileRenderer
+from claimbench_sft.infra.services.wheelhouse_container_builder_adapter import BuildContextPlanner, DockerfileRenderer
 from claimbench_sft.application.ports.sft_port import (
     ContainerBuilder,
     ConversationFormatter,
@@ -12,17 +12,17 @@ from claimbench_sft.application.ports.sft_port import (
     ModelPublisher,
     TrainingPlatform,
 )
-from claimbench_sft.infrastructure.services.conversation_formatters import GemmaVisionMessagesFormatter, QianfanImagePlaceholderFormatter
-from claimbench_sft.infrastructure.services.ms_swift_platform import MsSwiftPlatform
-from claimbench_sft.infrastructure.services.unsloth_vision_trl_platform import UnslothVisionTrlPlatform
-from claimbench_sft.infrastructure.services.model_publishers import HuggingFaceModelPublisher, NoOpModelPublisher
-from claimbench_sft.infrastructure.services.sft_adapter_registry_factory import (
+from claimbench_sft.infra.services.conversation_formatter_adapter import GemmaVisionMessagesFormatter, QianfanImagePlaceholderFormatter
+from claimbench_sft.infra.services.ms_swift_platform_adapter import MsSwiftPlatform
+from claimbench_sft.infra.services.unsloth_vision_trl_platform_adapter import UnslothVisionTrlPlatform
+from claimbench_sft.infra.services.model_publisher_adapter import HuggingFaceModelPublisher, NoOpModelPublisher
+from claimbench_sft.infra.services.sft_adapter_registry_factory import (
     default_sft_application,
     default_sft_registry,
 )
 from claimbench_sft.application.dto.sft_run_spec import SftRunSpec
-from claimbench_sft.infrastructure.services.fine_tune_strategies import FullFineTuneStrategy, LoraFineTuneStrategy
-from claimbench_sft.infrastructure.services.experiment_trackers import NoOpTracker, WandbTracker
+from claimbench_sft.infra.services.fine_tune_strategy_adapter import FullFineTuneStrategy, LoraFineTuneStrategy
+from claimbench_sft.infra.services.experiment_tracker_adapter import NoOpTracker, WandbTracker
 
 
 def test_sft_recipe_parses_to_typed_spec() -> None:
@@ -72,7 +72,7 @@ def test_sft_build_context_contains_dockerfile_and_wheelhouse(tmp_path: Path) ->
     assert "COPY ." not in (context / "Dockerfile").read_text()
 
 
-def test_ms_swift_platform_builds_native_command_without_shell_script() -> None:
+def test_ms_swift_platform_adapter_builds_native_command_without_shell_script() -> None:
     spec = SftRunSpec.from_yaml("packages/claimbench-sft/recipes/gemma4_e4b.yaml")
     spec = spec.model_copy(update={"platform": spec.platform.model_copy(update={"name": "ms_swift"})})
 
@@ -102,7 +102,7 @@ def test_sft_registry_resolves_default_adapters_by_name() -> None:
 
     assert registry.formatters.get("gemma_vision_messages").name == "gemma_vision_messages"
     assert registry.platforms.get("unsloth_vision_trl").name == "unsloth_vision_trl"
-    assert registry.fine_tune_strategies.get("lora").name == "lora"
+    assert registry.fine_tune_strategy_adapter.get("lora").name == "lora"
     assert registry.trackers.get("wandb").name == "wandb"
     assert registry.publishers.get("hf_hub").name == "hf_hub"
 

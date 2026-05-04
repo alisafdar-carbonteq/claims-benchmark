@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from claimbench_benchmark.infrastructure.services.jsonl_benchmark_dataset_repository import JsonlDatasetRepository
-from claimbench_benchmark.infrastructure.services.google_genai_model_client import GoogleGenAIClient
-from claimbench_benchmark.infrastructure.services.openai_vllm_model_client import OpenAIVLLMClient
-from claimbench_benchmark.infrastructure.services.claim_json_response_parser import ClaimJsonResponseParser
-from claimbench_benchmark.infrastructure.services.vllm_server_latency_collector import (
+from claimbench_benchmark.infra.services.jsonl_benchmark_dataset_repository_adapter import JsonlDatasetRepository
+from claimbench_benchmark.infra.services.google_genai_model_client_adapter import GoogleGenAIClient
+from claimbench_benchmark.infra.services.openai_vllm_model_client_adapter import OpenAIVLLMClient
+from claimbench_benchmark.infra.services.claim_json_response_parser_adapter import ClaimJsonResponseParser
+from claimbench_benchmark.infra.services.vllm_server_latency_collector_adapter import (
     ClientLatencyCollector,
     VllmServerLatencyCollector,
 )
-from claimbench_benchmark.infrastructure.services.claim_scorer import ClaimScorer
+from claimbench_benchmark.infra.services.claim_scorer_adapter import ClaimScorer
 from claimbench_benchmark.application.ports.benchmark_port import (
     BenchmarkDatasetRepository,
     InferenceProvider,
@@ -21,11 +21,11 @@ from claimbench_benchmark.application.ports.benchmark_port import (
     ResponseParser,
     Scorer,
 )
-from claimbench_core.infrastructure.services.settings import Settings
-from claimbench_data.infrastructure.services.data_services import (
+from claimbench_core.infra.config.settings import Settings
+from claimbench_data.infra.services.data_services_adapter import (
     ClaimSchemaCanonicalizer,
     DeterministicSplitStrategy,
-    FchCms1500GroundTruthExtractor,
+    GenericSftGroundTruthExtractor,
     HuggingFaceDatasetPublisher,
     LocalJsonlDatasetWriter,
     LocalRawDatasetLocator,
@@ -42,7 +42,7 @@ from claimbench_data.application.ports.data_port import (
     RawDatasetReader,
     SplitStrategy,
 )
-from claimbench_report.infrastructure.services.report_services import (
+from claimbench_report.infra.services.report_adapter import (
     ComparisonChartRenderer,
     LatestVariantRunSelector,
     LocalReportBundleWriter,
@@ -56,7 +56,7 @@ from claimbench_report.application.ports.report_port import (
     RunCatalog,
     RunSelector,
 )
-from claimbench_review.infrastructure.services.review_services import (
+from claimbench_review.infra.services.review_adapter import (
     ClaimScoringService,
     JsonlDatasetSource,
     JsonReviewRecordStore,
@@ -107,7 +107,7 @@ def test_package_owned_contracts_are_abstract() -> None:
 def test_data_default_adapters_implement_contracts() -> None:
     assert isinstance(LocalRawDatasetLocator(), RawDatasetLocator)
     assert isinstance(NormalizedBenchmarkDatasetReader(), RawDatasetReader)
-    assert isinstance(FchCms1500GroundTruthExtractor(), GroundTruthExtractor)
+    assert isinstance(GenericSftGroundTruthExtractor(), GroundTruthExtractor)
     assert isinstance(ClaimSchemaCanonicalizer(), ClaimCanonicalizer)
     assert isinstance(PdfDocumentRenderer(), DocumentRenderer)
     assert isinstance(DeterministicSplitStrategy(validation_ratio=0.2, seed=3407), SplitStrategy)

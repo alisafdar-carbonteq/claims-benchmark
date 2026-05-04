@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from importlib import resources
 
-from claimbench_core.infrastructure.services.yaml_prompt_repository import PromptBuilder
-from claimbench_core.infrastructure.services.categories import SLUG_TO_PROMPT_FILE
+from claimbench_core.infra.services.yaml_prompt_repository_adapter import PromptBuilder
+from claimbench_core.domain.categories import SLUG_TO_PROMPT_FILE
 
 
 def test_all_category_prompts_build() -> None:

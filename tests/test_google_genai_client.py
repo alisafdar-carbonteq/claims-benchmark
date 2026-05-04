@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from claimbench_benchmark.infrastructure.services.google_genai_model_client import (
+from claimbench_benchmark.infra.services.google_genai_model_client_adapter import (
     _build_config,
     _enum_or_string,
     _usage_to_dict,
 )
-from claimbench_core.infrastructure.services.settings import Settings
+from claimbench_core.infra.config.settings import Settings
 
 
 class FakeUsage:

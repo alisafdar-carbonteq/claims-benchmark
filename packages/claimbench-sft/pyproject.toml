@@ -22,14 +22,14 @@ ms-swift = ["ms-swift"]
 tracking = ["wandb>=0.26.1"]
 
 [project.scripts]
-claimbench-sft = "claimbench_sft.presentation.cli.main:main"
+claimbench-sft = "presentation.claimbench_sft.cli.main:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/claimbench_sft"]
+packages = ["src/claimbench_sft", "src/presentation"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "recipes" = "claimbench_sft/recipes"

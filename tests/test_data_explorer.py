@@ -6,7 +6,7 @@ from typing import Any
 import orjson
 import pytest
 
-from claimbench_report.infrastructure.services.data_explorer_service import (
+from claimbench_report.infra.services.data_explorer_service import (
     discover_selectable_directories,
     load_comparison_analysis_bundle,
     load_data_explorer_bundle,
@@ -94,7 +94,7 @@ def test_loads_run_artifacts_processed_dataset_and_raw_inventory(tmp_path: Path)
 
 
 def test_load_comparison_analysis_bundle_aligns_with_comparison_frame(tmp_path: Path) -> None:
-    from claimbench_report.infrastructure.services.comparison_plot_service import (
+    from claimbench_report.infra.services.comparison_chart_renderer_adapter import (
         comparison_frame,
         discover_complete_runs,
         select_latest_runs_by_variant,

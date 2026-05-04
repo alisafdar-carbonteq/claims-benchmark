@@ -19,7 +19,7 @@ from claimbench_sft.application.ports.sft_port import (
 class SftAdapterRegistry:
     formatters: Registry[ConversationFormatter]
     materializers: Registry[DatasetMaterializer]
-    fine_tune_strategies: Registry[FineTuneStrategy]
+    fine_tune_strategy_adapter: Registry[FineTuneStrategy]
     platforms: Registry[TrainingPlatform]
     trackers: Registry[ExperimentTracker]
     publishers: Registry[ModelPublisher]

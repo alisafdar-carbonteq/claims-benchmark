@@ -68,15 +68,15 @@ domain/
 application/
   dto/
   ports/
-  workflows/
+  workflow/
   services/
-infrastructure/
+infra/
   services/
-presentation/
+../presentation/<package>/
   cli/
 ```
 
-Add new orchestration in `application/workflows`, new ABC contracts in `application/ports`, concrete adapters in `infrastructure/services`, and transport entrypoints in `presentation`.
+Add new orchestration in `application/workflow`, new ABC contracts in `application/ports`, concrete adapters in `infra/services`, and transport entrypoints in sibling `src/presentation/<package>`.
 
 See:
 - `docs/architecture.md`

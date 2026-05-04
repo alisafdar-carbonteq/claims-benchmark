@@ -22,14 +22,14 @@ This package does not compute cost and does not generate plots.
 
 Layout:
 
-- `application/workflows/`: benchmark and quality recomputation orchestration.
+- `application/workflow/`: benchmark and quality recomputation orchestration.
 - `application/ports/`: ABC contracts for datasets, providers, model clients, latency collectors, parsers, scorers, and run stores.
 - `application/services/`: provider factory and reusable workflow services.
-- `infrastructure/services/`: concrete vLLM, Google GenAI, JSONL, latency, parser, and scorer adapters.
-- `presentation/cli/`: CLI commands only.
+- `infra/services/`: concrete vLLM, Google GenAI, JSONL, latency, parser, and scorer adapters.
+- sibling `src/presentation/claimbench_benchmark/cli/`: CLI commands only.
 
 Onboarding:
 
-- Add a new inference provider in `infrastructure/services` and register it through the provider factory.
-- Add a new parser/scorer/latency collector as an ABC implementation under `infrastructure/services`.
+- Add a new inference provider in `infra/services` and register it through the provider factory.
+- Add a new parser/scorer/latency collector as an ABC implementation under `infra/services`.
 - Keep benchmark workflows free of report plotting and cost logic.

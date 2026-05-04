@@ -6,9 +6,9 @@ from typing import Any
 
 import httpx
 
-import claimbench_benchmark.infrastructure.services.openai_vllm_model_client as client_module
-from claimbench_benchmark.infrastructure.services.openai_vllm_model_client import OpenAIVLLMClient
-from claimbench_core.infrastructure.services.settings import Settings
+import claimbench_benchmark.infra.services.openai_vllm_model_client_adapter as client_module
+from claimbench_benchmark.infra.services.openai_vllm_model_client_adapter import OpenAIVLLMClient
+from claimbench_core.infra.config.settings import Settings
 
 
 def fake_response(status_code: int, **kwargs: Any) -> httpx.Response:

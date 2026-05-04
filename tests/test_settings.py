@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from claimbench_core.infrastructure.services.samples import resolve_benchmark_dataset_path
-from claimbench_core.infrastructure.services.settings import Settings
-from claimbench_benchmark.infrastructure.services.run_benchmark_service import (
+from claimbench_core.domain.samples import resolve_benchmark_dataset_path
+from claimbench_core.infra.config.settings import Settings
+from claimbench_benchmark.infra.services.run_benchmark_service import (
     _apply_model_prompt_mode,
     _dataset_label,
     _default_run_dir,

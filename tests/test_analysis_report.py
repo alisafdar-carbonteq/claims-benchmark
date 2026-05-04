@@ -6,7 +6,7 @@ from typing import Any
 import orjson
 import pytest
 
-from claimbench_report.infrastructure.services.analysis_report_service import (
+from claimbench_report.infra.services.analysis_report_renderer_adapter import (
     REPORT_CONFIG_FILENAME,
     REPORT_NOTEBOOK_FILENAME,
     generate_analysis_report,

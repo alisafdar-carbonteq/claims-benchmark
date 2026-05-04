@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from claimbench_benchmark.infrastructure.services.scoring_aggregates import aggregate_sample_metrics
-from claimbench_benchmark.infrastructure.services.scoring_flatten import flatten_scalar_leaves
-from claimbench_benchmark.infrastructure.services.scoring_normalize import normalize_value
-from claimbench_benchmark.infrastructure.services.claim_scorer import score_prediction, value_similarity
+from claimbench_benchmark.domain.scoring_aggregates import aggregate_sample_metrics
+from claimbench_benchmark.domain.scoring_flatten import flatten_scalar_leaves
+from claimbench_benchmark.domain.scoring_normalize import normalize_value
+from claimbench_benchmark.domain.claim_scorer import score_prediction, value_similarity
 
 
 def test_flatten_scalar_leaves_skips_nulls_and_indexes_arrays() -> None:

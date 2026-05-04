@@ -48,3 +48,21 @@ def test_claim_json_schema_is_available() -> None:
     assert schema["title"] == "Claim"
     assert "patients" in schema["properties"]
     assert "patients" in schema["required"]
+
+
+def test_claim_schema_matches_original_contract_constraints() -> None:
+    schema = claim_json_schema()
+    definitions = schema["$defs"]
+
+    assert schema["properties"]["vendor"]["default"] is None
+    assert schema["properties"]["patients"]["items"]["$ref"] == "#/$defs/Patient"
+    service = definitions["PatientService"]
+    patient = definitions["Patient"]
+    assert service["properties"]["cptCode"]["anyOf"][0]["pattern"] == "^[a-zA-Z0-9]{5}$"
+    assert service["properties"]["cptCode"]["anyOf"][0]["minLength"] == 5
+    assert service["properties"]["cptCode"]["anyOf"][0]["maxLength"] == 5
+    assert service["properties"]["modifiers"]["anyOf"][0]["items"]["minLength"] == 2
+    assert service["properties"]["modifiers"]["anyOf"][0]["items"]["maxLength"] == 2
+    assert service["properties"]["charge"]["type"] == "number"
+    assert patient["properties"]["gender"]["anyOf"][0]["enum"] == ["M", "F", "U"]
+    assert "services" in patient["required"]
