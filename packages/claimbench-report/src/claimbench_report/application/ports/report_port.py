@@ -19,13 +19,13 @@ class RunSelector(ABC):
 
 class ReportDataLoader(ABC):
     @abstractmethod
-    def load(self, runs_dir: Path | str) -> list[Any]:
+    def load(self, runs: list[Any]) -> Any:
         raise NotImplementedError
 
 
 class ChartRenderer(ABC):
     @abstractmethod
-    def render(self, *, runs_dir: Path | str, output_dir: Path | str, overwrite: bool = False) -> list[Path]:
+    def render(self, *, report_data: Any, output_dir: Path | str, overwrite: bool = False) -> list[Path]:
         raise NotImplementedError
 
 

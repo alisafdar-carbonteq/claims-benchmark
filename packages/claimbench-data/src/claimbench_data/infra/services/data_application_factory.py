@@ -9,27 +9,50 @@ from claimbench_core.domain.samples import (
     sample_raw_root,
     sample_rendered_root,
 )
+from claimbench_core.infra.services.runtime_adapter import SystemClock
+from claimbench_core.infra.services.yaml_prompt_repository_adapter import YamlPromptRepository
 from claimbench_core.infra.config.settings import Settings
-from claimbench_data.application.workflow.data_preparation_workflow import DataPreparationApplication
+from claimbench_data.application.workflow.data_preparation_workflow import (
+    BuildEvaluationDatasetWorkflow,
+    BuildSftDatasetWorkflow,
+    DataPreparationApplication,
+    PublishDatasetWorkflow,
+)
 from claimbench_data.infra.services.data_services_adapter import (
+    DeterministicSplitStrategy,
     HuggingFaceDatasetPublisher,
+    LocalJsonlDatasetWriter,
+    LocalRawDatasetLocator,
+    NormalizedBenchmarkDatasetReader,
     PdfDocumentRenderer,
 )
-from claimbench_data.infra.services.dataset_normalizer_adapter import (
-    build_normalized_dataset,
-)
-from claimbench_data.infra.services.generic_sft_dataset_builder import (
-    build_generic_sft_dataset,
-)
+from claimbench_data.infra.services.sft_ground_truth_extractor_adapter import GenericSftGroundTruthExtractor
 
 
 def default_data_application() -> DataPreparationApplication:
+    locator = LocalRawDatasetLocator()
+    renderer = PdfDocumentRenderer()
+    writer = LocalJsonlDatasetWriter()
+    clock = SystemClock()
     return DataPreparationApplication(
-        renderer=PdfDocumentRenderer(),
-        publisher=HuggingFaceDatasetPublisher(),
-        evaluation_builder=build_normalized_dataset,
-        sft_builder=build_generic_sft_dataset,
-        sample_evaluation_builder=build_sample_evaluation_datasets,
+        build_evaluation_workflow=BuildEvaluationDatasetWorkflow(
+            locator=locator,
+            reader=NormalizedBenchmarkDatasetReader(),
+            writer=writer,
+            clock=clock,
+        ),
+        build_sft_workflow=BuildSftDatasetWorkflow(
+            locator=locator,
+            extractor=GenericSftGroundTruthExtractor(),
+            renderer=renderer,
+            split_strategy=DeterministicSplitStrategy(),
+            writer=writer,
+            prompt_repository=YamlPromptRepository(),
+            clock=clock,
+        ),
+        publish_workflow=PublishDatasetWorkflow(
+            publisher=HuggingFaceDatasetPublisher(),
+        ),
     )
 
 
@@ -54,6 +77,4 @@ def build_sample_evaluation_datasets(
 
 
 def default_sft_raw_root() -> Path:
-    from claimbench_data.infra.services.generic_sft_dataset_builder import DEFAULT_SFT_CSV
-
-    return DEFAULT_SFT_CSV.parent
+    return Path("data/raw/FCH-Dataset/Total-Predicted-Claims/CMS-1500")

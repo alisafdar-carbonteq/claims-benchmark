@@ -10,12 +10,11 @@ from claimbench_data.infra.services.data_application_factory import (
     build_sample_evaluation_datasets,
     default_data_application,
 )
-from claimbench_data.infra.services.generic_sft_dataset_builder import (
-    DEFAULT_RENDER_DPI,
-    DEFAULT_SPLIT_SEED,
-    DEFAULT_VALIDATION_RATIO,
-    DEFAULT_SFT_CSV,
-)
+from claimbench_data.domain.sft_dataset_rules import DEFAULT_SPLIT_SEED, DEFAULT_VALIDATION_RATIO
+
+
+DEFAULT_RENDER_DPI = 300
+DEFAULT_SFT_RAW_ROOT = Path("data/raw/FCH-Dataset/Total-Predicted-Claims/CMS-1500")
 
 
 app = typer.Typer(help="ClaimBench raw data processing and dataset publishing.")
@@ -53,7 +52,7 @@ def build_eval(
 
 @app.command()
 def build_sft(
-    raw_root: Path = typer.Option(DEFAULT_SFT_CSV.parent, help="FCH CMS-1500 raw directory."),
+    raw_root: Path = typer.Option(DEFAULT_SFT_RAW_ROOT, help="Generic SFT raw directory."),
     output: Path = typer.Option(Path("data/sft/fch-generic"), help="Generic SFT output root."),
     validation_ratio: float = typer.Option(DEFAULT_VALIDATION_RATIO, min=0.01, max=0.99),
     seed: int = typer.Option(DEFAULT_SPLIT_SEED),

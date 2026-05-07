@@ -52,13 +52,23 @@ class DocumentRenderer(ABC):
 
 class SplitStrategy(ABC):
     @abstractmethod
-    def split(self, ids: Iterable[str]) -> tuple[set[str], set[str]]:
+    def split(
+        self,
+        ids: Iterable[str],
+        *,
+        validation_ratio: float,
+        seed: int,
+    ) -> tuple[set[str], set[str]]:
         raise NotImplementedError
 
 
 class DatasetWriter(ABC):
     @abstractmethod
     def write_jsonl(self, path: Path | str, rows: Iterable[dict[str, Any]]) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def write_json(self, path: Path | str, value: dict[str, Any]) -> None:
         raise NotImplementedError
 
 

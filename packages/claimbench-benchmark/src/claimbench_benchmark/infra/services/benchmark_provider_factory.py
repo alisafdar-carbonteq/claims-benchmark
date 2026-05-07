@@ -1,28 +1,23 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from claimbench_benchmark.infra.services.google_genai_model_client_adapter import GoogleGenAIClient
 from claimbench_benchmark.infra.services.openai_vllm_model_client_adapter import OpenAIVLLMClient
 from claimbench_benchmark.infra.services.vllm_server_latency_collector_adapter import (
     ClientLatencyCollector,
     VllmServerLatencyCollector,
 )
-from claimbench_benchmark.application.ports.benchmark_port import InferenceProvider, ModelClient, ProviderLatencyCollector
+from claimbench_benchmark.application.ports.benchmark_port import (
+    InferenceProvider,
+    InferenceProviderBundle,
+    InferenceProviderFactory,
+    ModelClient,
+    ProviderLatencyCollector,
+)
 from claimbench_core.infra.config.settings import Settings
 
 
 OPENAI_VLLM_BACKEND = "openai_vllm"
 GOOGLE_GENAI_BACKEND = "google_genai"
-
-
-@dataclass(frozen=True)
-class BenchmarkProviderBundle:
-    provider: InferenceProvider
-    latency_collector: ProviderLatencyCollector
-
-    def create_client(self) -> ModelClient:
-        return self.provider.create_client()
 
 
 class OpenAIVLLMProvider(InferenceProvider):
@@ -60,8 +55,8 @@ class GoogleGenAIProvider(InferenceProvider):
         return ClientLatencyCollector()
 
 
-class BenchmarkProviderFactory:
-    def create(self, settings: Settings) -> BenchmarkProviderBundle:
+class BenchmarkProviderFactory(InferenceProviderFactory):
+    def create(self, settings: Settings) -> InferenceProviderBundle:
         backend = normalized_backend(settings)
         if backend == GOOGLE_GENAI_BACKEND:
             provider: InferenceProvider = GoogleGenAIProvider(settings)
@@ -73,7 +68,7 @@ class BenchmarkProviderFactory:
                 f"{settings.inference_backend!r}. Expected `{OPENAI_VLLM_BACKEND}` or "
                 f"`{GOOGLE_GENAI_BACKEND}`."
             )
-        return BenchmarkProviderBundle(
+        return InferenceProviderBundle(
             provider=provider,
             latency_collector=provider.latency_collector(),
         )

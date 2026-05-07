@@ -7,7 +7,7 @@ import pytest
 
 from claimbench_core.domain.samples import resolve_benchmark_dataset_path
 from claimbench_core.infra.config.settings import Settings
-from claimbench_benchmark.infra.services.run_benchmark_service import (
+from claimbench_benchmark.application.workflow.benchmark_application_workflow import (
     _apply_model_prompt_mode,
     _dataset_label,
     _default_run_dir,
@@ -15,8 +15,8 @@ from claimbench_benchmark.infra.services.run_benchmark_service import (
     _prompt_category_for_sample,
     _require_backend_settings,
     _run_config,
-    run_benchmark,
 )
+from claimbench_benchmark.infra.services.benchmark_application_factory import default_benchmark_application
 
 
 def test_main_benchmark_requires_vllm_metrics_url(tmp_path) -> None:
@@ -29,7 +29,7 @@ def test_main_benchmark_requires_vllm_metrics_url(tmp_path) -> None:
     )
 
     with pytest.raises(ValueError, match="CLAIMBENCH_VLLM_METRICS_URL"):
-        run_benchmark(
+        default_benchmark_application().run(
             settings,
             dataset_path=tmp_path / "missing-dataset.jsonl",
             run_dir=tmp_path / "run",

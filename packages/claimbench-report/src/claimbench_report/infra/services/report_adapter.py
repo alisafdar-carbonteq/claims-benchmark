@@ -23,22 +23,13 @@ class LatestVariantRunSelector(RunSelector):
 
 
 class LocalReportDataLoader(ReportDataLoader):
-    def __init__(
-        self,
-        *,
-        run_catalog: RunCatalog | None = None,
-        run_selector: RunSelector | None = None,
-    ) -> None:
-        self.run_catalog = run_catalog or LocalRunCatalog()
-        self.run_selector = run_selector or LatestVariantRunSelector()
-
-    def load(self, runs_dir: Path | str) -> list[Any]:
-        return self.run_selector.select(self.run_catalog.list_runs(runs_dir))
+    def load(self, runs: list[Any]) -> list[Any]:
+        return runs
 
 
 class ComparisonChartRenderer(ChartRenderer):
-    def render(self, *, runs_dir: Path | str, output_dir: Path | str, overwrite: bool = False) -> list[Path]:
-        return generate_comparison_plots(runs_dir=runs_dir, output_dir=output_dir, overwrite=overwrite)
+    def render(self, *, report_data: Any, output_dir: Path | str, overwrite: bool = False) -> list[Path]:
+        return generate_comparison_plots(runs=report_data, output_dir=output_dir, overwrite=overwrite)
 
 
 class LocalReportBundleWriter(ReportBundleWriter):
@@ -48,6 +39,9 @@ class LocalReportBundleWriter(ReportBundleWriter):
 
 def default_report_application() -> ReportApplication:
     return ReportApplication(
+        run_catalog=LocalRunCatalog(),
+        run_selector=LatestVariantRunSelector(),
+        data_loader=LocalReportDataLoader(),
         chart_renderer=ComparisonChartRenderer(),
         bundle_writer=LocalReportBundleWriter(),
     )

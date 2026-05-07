@@ -25,13 +25,13 @@ from claimbench_core.infra.config.settings import Settings
 from claimbench_data.infra.services.data_services_adapter import (
     ClaimSchemaCanonicalizer,
     DeterministicSplitStrategy,
-    GenericSftGroundTruthExtractor,
     HuggingFaceDatasetPublisher,
     LocalJsonlDatasetWriter,
     LocalRawDatasetLocator,
     NormalizedBenchmarkDatasetReader,
     PdfDocumentRenderer,
 )
+from claimbench_data.infra.services.sft_ground_truth_extractor_adapter import GenericSftGroundTruthExtractor
 from claimbench_data.application.ports.data_port import (
     ClaimCanonicalizer,
     DatasetPublisher,
@@ -58,7 +58,9 @@ from claimbench_report.application.ports.report_port import (
 )
 from claimbench_review.infra.services.review_adapter import (
     ClaimScoringService,
+    JsonlMetricSource,
     JsonlDatasetSource,
+    JsonlPredictionSource,
     JsonReviewRecordStore,
     LocalReviewRunCatalog,
     LocalPdfAssetStore,
@@ -66,7 +68,9 @@ from claimbench_review.infra.services.review_adapter import (
 )
 from claimbench_review.application.ports.review_port import (
     DatasetSource,
+    MetricSource,
     PdfAssetStore,
+    PredictionSource,
     ReviewRecordStore,
     ReviewRunCatalog,
     ScoringService,
@@ -96,6 +100,8 @@ def test_package_owned_contracts_are_abstract() -> None:
         ReportBundleWriter,
         ReviewRunCatalog,
         DatasetSource,
+        PredictionSource,
+        MetricSource,
         ReviewRecordStore,
         PdfAssetStore,
         ScoringService,
@@ -110,7 +116,7 @@ def test_data_default_adapters_implement_contracts() -> None:
     assert isinstance(GenericSftGroundTruthExtractor(), GroundTruthExtractor)
     assert isinstance(ClaimSchemaCanonicalizer(), ClaimCanonicalizer)
     assert isinstance(PdfDocumentRenderer(), DocumentRenderer)
-    assert isinstance(DeterministicSplitStrategy(validation_ratio=0.2, seed=3407), SplitStrategy)
+    assert isinstance(DeterministicSplitStrategy(), SplitStrategy)
     assert isinstance(LocalJsonlDatasetWriter(), DatasetWriter)
     assert isinstance(HuggingFaceDatasetPublisher(), DatasetPublisher)
 
@@ -136,6 +142,8 @@ def test_report_default_adapters_implement_contracts() -> None:
 def test_review_default_adapters_implement_contracts(tmp_path: Path) -> None:
     assert isinstance(LocalReviewRunCatalog(tmp_path), ReviewRunCatalog)
     assert isinstance(JsonlDatasetSource(), DatasetSource)
+    assert isinstance(JsonlPredictionSource(), PredictionSource)
+    assert isinstance(JsonlMetricSource(), MetricSource)
     assert isinstance(JsonReviewRecordStore(), ReviewRecordStore)
     assert isinstance(LocalPdfAssetStore(tmp_path), PdfAssetStore)
     assert isinstance(ClaimScoringService(), ScoringService)

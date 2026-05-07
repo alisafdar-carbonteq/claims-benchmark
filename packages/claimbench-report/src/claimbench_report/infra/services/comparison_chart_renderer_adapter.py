@@ -76,24 +76,25 @@ class CompletedRun:
 
 def generate_comparison_plots(
     *,
+    runs: list[CompletedRun] | None = None,
     runs_dir: Path | str = "data/runs",
     output_dir: Path | str = "data/runs/comparison_plots",
     overwrite: bool = False,
 ) -> list[Path]:
-    runs = select_latest_runs_by_variant(discover_complete_runs(Path(runs_dir)))
-    if not runs:
+    selected_runs = runs if runs is not None else select_latest_runs_by_variant(discover_complete_runs(Path(runs_dir)))
+    if not selected_runs:
         raise ValueError(f"No complete benchmark runs found in {runs_dir}")
 
     output = Path(output_dir)
     _prepare_output_dir(output, overwrite=overwrite)
 
-    frame = comparison_frame(runs)
+    frame = comparison_frame(selected_runs)
     summary_path = output / "comparison_summary.csv"
     frame.to_csv(summary_path, index=False)
-    category_frame = comparison_category_frame(runs)
+    category_frame = comparison_category_frame(selected_runs)
     category_summary_path = output / "category_comparison_summary.csv"
     category_frame.to_csv(category_summary_path, index=False)
-    latency_category_frame = comparison_category_latency_frame(runs)
+    latency_category_frame = comparison_category_latency_frame(selected_runs)
 
     saved = [summary_path, category_summary_path]
     for field, label in QUALITY_FIELDS:
@@ -120,7 +121,7 @@ def generate_comparison_plots(
                 ylabel="Category macro score",
                 title=f"{label} by Category",
                 output_path=output / f"quality_by_category_{field}.png",
-                ordered_labels=_ordered_variant_labels(runs),
+                ordered_labels=_ordered_variant_labels(selected_runs),
             )
         )
     saved.append(
@@ -135,7 +136,7 @@ def generate_comparison_plots(
     saved.append(
         _category_latency_grouped_plot(
             frame=latency_category_frame,
-            ordered_labels=_ordered_variant_labels(runs),
+            ordered_labels=_ordered_variant_labels(selected_runs),
             output_path=output / "latency_by_category.png",
         )
     )

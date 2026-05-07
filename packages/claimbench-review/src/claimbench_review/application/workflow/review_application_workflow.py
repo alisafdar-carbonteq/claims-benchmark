@@ -6,22 +6,21 @@ from pathlib import Path
 import re
 from typing import Any
 
-import orjson
 from pydantic import ValidationError
 
 from claimbench_core.application.ports.core_port import PromptRepository
 from claimbench_core.domain.claim_schema import Claim
-from claimbench_core.utils.jsonl import read_jsonl
-from claimbench_review.application.ports.review_port import DatasetSource, PdfAssetStore, ReviewRecordStore, ScoringService
-
-
-COMPLETE_RUN_FILES = frozenset(
-    {
-        "run_config.json",
-        "predictions.jsonl",
-        "sample_metrics.jsonl",
-    }
+from claimbench_review.application.ports.review_port import (
+    DatasetSource,
+    MetricSource,
+    PdfAssetStore,
+    PredictionSource,
+    ReviewRecordStore,
+    ReviewRunCatalog,
+    ScoringService,
 )
+
+
 REVIEW_ROOT_NAME = ".claimbench-review"
 
 
@@ -47,7 +46,10 @@ class ReviewApplicationWorkflow:
         self,
         repo_root: Path | str = ".",
         *,
+        run_catalog: ReviewRunCatalog,
         dataset_source: DatasetSource,
+        prediction_source: PredictionSource,
+        metric_source: MetricSource,
         prompt_repository: PromptRepository,
         review_record_store: ReviewRecordStore,
         pdf_asset_store: PdfAssetStore,
@@ -56,7 +58,10 @@ class ReviewApplicationWorkflow:
         self.repo_root = Path(repo_root).resolve(strict=False)
         self.runs_root = (self.repo_root / "data" / "runs").resolve(strict=False)
         self.review_root = (self.repo_root / REVIEW_ROOT_NAME).resolve(strict=False)
+        self.run_catalog = run_catalog
         self.dataset_source = dataset_source
+        self.prediction_source = prediction_source
+        self.metric_source = metric_source
         self.prompt_repository = prompt_repository
         self.review_record_store = review_record_store
         self.pdf_asset_store = pdf_asset_store
@@ -66,7 +71,8 @@ class ReviewApplicationWorkflow:
         if not self.runs_root.is_dir():
             return []
         rows: list[dict[str, Any]] = []
-        for suite_dir in sorted(path for path in self.runs_root.iterdir() if path.is_dir()):
+        for suite in self.run_catalog.list_suites():
+            suite_dir = Path(suite["path"])
             run_count = len(self._run_dirs(suite_dir))
             if not run_count:
                 continue
@@ -84,7 +90,7 @@ class ReviewApplicationWorkflow:
         suite_dir = self._suite_dir(suite_id)
         rows: list[dict[str, Any]] = []
         for run_dir in self._run_dirs(suite_dir):
-            config = _read_json(run_dir / "run_config.json")
+            config = self.run_catalog.run_config(run_dir)
             rows.append(
                 {
                     "run_id": run_dir.name,
@@ -292,7 +298,7 @@ class ReviewApplicationWorkflow:
     def _run_context(self, suite_id: str, run_id: str) -> RunContext:
         suite_dir = self._suite_dir(suite_id)
         run_dir = self._run_dir(suite_dir, run_id)
-        config = _read_json(run_dir / "run_config.json")
+        config = self.run_catalog.run_config(run_dir)
         raw_dataset_path = config.get("dataset_path")
         if not isinstance(raw_dataset_path, str) or not raw_dataset_path.strip():
             raise ReviewAppError("Selected run has no dataset_path in run_config.json.")
@@ -310,7 +316,7 @@ class ReviewApplicationWorkflow:
 
     def _suite_dir(self, suite_id: str) -> Path:
         _validate_path_id(suite_id, "suite")
-        suite_dir = (self.runs_root / suite_id).resolve(strict=False)
+        suite_dir = self.run_catalog.suite_dir(suite_id).resolve(strict=False)
         _require_relative_to(suite_dir, self.runs_root, "Suite")
         if not suite_dir.is_dir():
             raise ReviewAppError(f"Unknown run suite: {suite_id}", status_code=404)
@@ -318,9 +324,9 @@ class ReviewApplicationWorkflow:
 
     def _run_dir(self, suite_dir: Path, run_id: str) -> Path:
         _validate_path_id(run_id, "run")
-        run_dir = (suite_dir / run_id).resolve(strict=False)
+        run_dir = self.run_catalog.run_dir(suite_dir, run_id).resolve(strict=False)
         _require_relative_to(run_dir, suite_dir, "Run")
-        if not run_dir.is_dir() or not _is_complete_run(run_dir):
+        if run_dir not in self.run_catalog.complete_run_dirs(suite_dir):
             raise ReviewAppError(f"Unknown complete run: {run_id}", status_code=404)
         return run_dir
 
@@ -344,21 +350,10 @@ class ReviewApplicationWorkflow:
         raise ReviewAppError(f"Unknown document sample_id: {sample_id}", status_code=404)
 
     def _predictions_by_sample(self, context: RunContext) -> dict[str, dict[str, Any]]:
-        return {
-            str(row["sample_id"]): row
-            for row in read_jsonl(context.run_dir / "predictions.jsonl")
-            if row.get("sample_id") is not None
-        }
+        return self.prediction_source.by_sample_id(context.run_dir)
 
     def _sample_metrics_by_sample(self, context: RunContext) -> dict[str, dict[str, Any]]:
-        path = context.run_dir / "sample_metrics.jsonl"
-        if not path.exists():
-            return {}
-        return {
-            str(row["sample_id"]): row
-            for row in read_jsonl(path)
-            if row.get("sample_id") is not None
-        }
+        return self.metric_source.by_sample_id(context.run_dir)
 
     def _prompt_for(self, prompt_category: str, run_config: dict[str, Any]) -> str:
         prompt = self.prompt_repository.load_prompt(prompt_category)
@@ -402,32 +397,17 @@ class ReviewApplicationWorkflow:
             / _slug(category)
             / _slug(sample_id)
         )
-        if not directory.is_dir():
+        latest = self.review_record_store.latest(directory)
+        if latest is None:
             return None
-        records = sorted(directory.glob("*/record.json"))
-        if not records:
-            return None
-        latest = records[-1]
+        record_path = Path(latest["record_path"])
         return {
-            "record_path": _relative_path(latest, self.repo_root),
-            "record": _read_json(latest),
+            "record_path": _relative_path(record_path, self.repo_root),
+            "record": latest["record"],
         }
 
-    @staticmethod
-    def _run_dirs(suite_dir: Path) -> list[Path]:
-        return sorted(path for path in suite_dir.iterdir() if path.is_dir() and _is_complete_run(path))
-
-
-def _is_complete_run(run_dir: Path) -> bool:
-    return all((run_dir / filename).exists() for filename in COMPLETE_RUN_FILES)
-
-
-def _read_json(path: Path) -> dict[str, Any]:
-    try:
-        value = orjson.loads(path.read_bytes())
-    except (FileNotFoundError, orjson.JSONDecodeError):
-        return {}
-    return value if isinstance(value, dict) else {}
+    def _run_dirs(self, suite_dir: Path) -> list[Path]:
+        return self.run_catalog.complete_run_dirs(suite_dir)
 
 
 def _source_pdf_path(sample: dict[str, Any]) -> str | None:

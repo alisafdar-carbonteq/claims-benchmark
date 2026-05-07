@@ -95,6 +95,18 @@ class SftRunManifestWriter(NamedAdapter):
         raise NotImplementedError
 
 
+class SftSpecSource(NamedAdapter):
+    @abstractmethod
+    def load(self, uri: str | Path) -> SftRunSpec:
+        raise NotImplementedError
+
+
+class SftSpecWriter(NamedAdapter):
+    @abstractmethod
+    def write(self, path: Path, spec: SftRunSpec) -> Path:
+        raise NotImplementedError
+
+
 @dataclass(frozen=True)
 class SftExecutionContext:
     fine_tune_strategy: FineTuneStrategy

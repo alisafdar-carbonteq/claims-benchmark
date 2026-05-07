@@ -7,6 +7,7 @@ from typing import Any
 
 import yaml
 
+from claimbench_core.application.ports.core_port import PromptRepository
 from claimbench_core.domain.categories import SLUG_TO_PROMPT_FILE
 
 
@@ -84,3 +85,11 @@ class PromptBuilder:
         if not isinstance(value, dict):
             raise ValueError(f"Prompt file must contain a YAML mapping: {filename}")
         return value
+
+
+class YamlPromptRepository(PromptRepository):
+    def __init__(self, prompts_dir: Path | str | None = None) -> None:
+        self.prompt_builder = PromptBuilder(prompts_dir)
+
+    def load_prompt(self, prompt_id: str) -> str:
+        return self.prompt_builder.build_prompt(prompt_id)

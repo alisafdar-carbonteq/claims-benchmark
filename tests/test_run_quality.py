@@ -5,7 +5,7 @@ from pathlib import Path
 import orjson
 import pandas as pd
 
-from claimbench_benchmark.infra.services.recompute_quality_service import evaluate_prediction_file
+from claimbench_benchmark.infra.services.benchmark_application_factory import default_benchmark_application
 
 
 def test_run_quality_writes_null_field_metrics_csv(tmp_path: Path) -> None:
@@ -44,7 +44,7 @@ def test_run_quality_writes_null_field_metrics_csv(tmp_path: Path) -> None:
         ],
     )
 
-    evaluate_prediction_file(
+    default_benchmark_application().recompute_quality(
         dataset_path=dataset_path,
         predictions_path=predictions_path,
         output_dir=output_dir,
@@ -95,7 +95,7 @@ def test_run_quality_scores_json_valid_schema_invalid_predictions(tmp_path: Path
         ],
     )
 
-    evaluate_prediction_file(
+    default_benchmark_application().recompute_quality(
         dataset_path=dataset_path,
         predictions_path=predictions_path,
         output_dir=output_dir,
@@ -145,7 +145,7 @@ def test_run_quality_scores_predictions_recovered_from_trailing_fence(tmp_path: 
         ],
     )
 
-    evaluate_prediction_file(
+    default_benchmark_application().recompute_quality(
         dataset_path=dataset_path,
         predictions_path=predictions_path,
         output_dir=output_dir,
@@ -212,7 +212,7 @@ def test_run_quality_preserves_prediction_latency_fields(tmp_path: Path) -> None
         ],
     )
 
-    evaluate_prediction_file(
+    default_benchmark_application().recompute_quality(
         dataset_path=dataset_path,
         predictions_path=predictions_path,
         output_dir=output_dir,

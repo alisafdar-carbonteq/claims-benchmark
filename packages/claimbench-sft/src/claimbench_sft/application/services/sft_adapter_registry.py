@@ -11,6 +11,8 @@ from claimbench_sft.application.ports.sft_port import (
     FineTuneStrategy,
     ModelPublisher,
     SftRunManifestWriter as SftRunManifestWriterContract,
+    SftSpecSource,
+    SftSpecWriter,
     TrainingPlatform,
 )
 
@@ -25,3 +27,5 @@ class SftAdapterRegistry:
     publishers: Registry[ModelPublisher]
     container_builders: Registry[ContainerBuilder]
     manifest_writers: Registry[SftRunManifestWriterContract]
+    spec_sources: Registry[SftSpecSource]
+    spec_writers: Registry[SftSpecWriter]

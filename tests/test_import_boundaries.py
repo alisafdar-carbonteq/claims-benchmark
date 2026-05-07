@@ -104,6 +104,21 @@ def test_application_workflow_and_ports_follow_file_naming_conventions() -> None
             )
 
 
+def test_application_dto_modules_do_not_contain_top_level_mapper_functions() -> None:
+    for root in PACKAGE_DIRS.values():
+        dto_root = root / "application" / "dto"
+        if not dto_root.exists():
+            continue
+        for path in dto_root.glob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            top_level_functions = [
+                node.name
+                for node in tree.body
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            ]
+            assert top_level_functions == [], path
+
+
 def test_review_orchestration_does_not_keep_old_service_modules() -> None:
     services = PACKAGE_DIRS["claimbench_review"] / "application" / "services"
     if not services.exists():
@@ -206,10 +221,7 @@ def test_infra_adapter_modules_use_adapter_suffix() -> None:
         "benchmark_provider_factory.py",
         "data_application_factory.py",
         "data_explorer_service.py",
-        "generic_sft_dataset_builder.py",
-        "recompute_quality_service.py",
         "review_application_factory.py",
-        "run_benchmark_service.py",
         "sft_adapter_registry_factory.py",
     }
     for root in PACKAGE_DIRS.values():
@@ -220,6 +232,75 @@ def test_infra_adapter_modules_use_adapter_suffix() -> None:
             if path.name in ignored or path.name in allowed_non_adapters:
                 continue
             assert path.name.endswith("_adapter.py"), path
+
+
+def test_obsolete_infra_orchestration_modules_are_removed() -> None:
+    obsolete = {
+        "generic_sft_dataset_builder.py",
+        "recompute_quality_service.py",
+        "run_benchmark_service.py",
+    }
+    for root in PACKAGE_DIRS.values():
+        services = root / "infra" / "services"
+        if not services.exists():
+            continue
+        existing = {path.name for path in services.glob("*.py")}
+        assert not (existing & obsolete), services
+
+
+def test_workflow_constructors_do_not_accept_callable_handler_delegates() -> None:
+    for root in PACKAGE_DIRS.values():
+        workflows = root / "application" / "workflow"
+        if not workflows.exists():
+            continue
+        for path in workflows.glob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            assert "Callable" not in source, path
+            assert "handler" not in source.lower(), path
+
+
+def test_benchmark_workflow_uses_parser_and_scorer_ports() -> None:
+    source = (
+        PACKAGE_DIRS["claimbench_benchmark"]
+        / "application"
+        / "workflow"
+        / "benchmark_application_workflow.py"
+    ).read_text(encoding="utf-8")
+
+    assert "self.response_parser.parse(" in source
+    assert "self.scorer.score(" in source
+    assert "parse_model_response(" not in source
+    assert "score_prediction(" not in source
+
+
+def test_report_workflow_uses_report_ports() -> None:
+    source = (
+        PACKAGE_DIRS["claimbench_report"]
+        / "application"
+        / "workflow"
+        / "generate_report_workflow.py"
+    ).read_text(encoding="utf-8")
+
+    assert "self.run_catalog.list_runs(" in source
+    assert "self.run_selector.select(" in source
+    assert "self.data_loader.load(" in source
+    assert "self.chart_renderer.render(" in source
+    assert "self.bundle_writer.write(" in source
+
+
+def test_data_workflows_use_declared_ports() -> None:
+    source = (
+        PACKAGE_DIRS["claimbench_data"]
+        / "application"
+        / "workflow"
+        / "data_preparation_workflow.py"
+    ).read_text(encoding="utf-8")
+
+    assert "self.reader.iter_rows(" in source
+    assert "self.extractor.iter_claim_rows(" in source
+    assert "self.split_strategy.split(" in source
+    assert "self.writer.write_jsonl(" in source
+    assert "self.publisher.publish(" in source
 
 
 def test_env_example_matches_refactored_runtime_contract() -> None:

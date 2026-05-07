@@ -9,6 +9,8 @@ from claimbench_sft.application.ports.sft_port import (
     FineTuneStrategy,
     ModelPublisher,
     SftRunManifestWriter as SftRunManifestWriterContract,
+    SftSpecSource,
+    SftSpecWriter,
     TrainingPlatform,
 )
 from claimbench_sft.application.services.sft_adapter_registry import SftAdapterRegistry
@@ -32,6 +34,7 @@ from claimbench_sft.infra.services.model_publisher_adapter import (
 from claimbench_sft.infra.services.ms_swift_platform_adapter import MsSwiftPlatform
 from claimbench_sft.infra.services.unsloth_vision_trl_platform_adapter import UnslothVisionTrlPlatform
 from claimbench_sft.infra.services.wheelhouse_container_builder_adapter import BuildContextPlanner
+from claimbench_sft.infra.services.sft_spec_io_adapter import DefaultSftSpecSource, YamlSftSpecWriter
 
 
 def default_sft_registry() -> SftAdapterRegistry:
@@ -64,6 +67,12 @@ def default_sft_registry() -> SftAdapterRegistry:
     manifest_writers: Registry[SftRunManifestWriterContract] = Registry()
     manifest_writers.register(SftRunManifestWriter.name, SftRunManifestWriter())
 
+    spec_sources: Registry[SftSpecSource] = Registry()
+    spec_sources.register(DefaultSftSpecSource.name, DefaultSftSpecSource())
+
+    spec_writers: Registry[SftSpecWriter] = Registry()
+    spec_writers.register(YamlSftSpecWriter.name, YamlSftSpecWriter())
+
     return SftAdapterRegistry(
         formatters=formatters,
         materializers=materializers,
@@ -73,6 +82,8 @@ def default_sft_registry() -> SftAdapterRegistry:
         publishers=publishers,
         container_builders=container_builders,
         manifest_writers=manifest_writers,
+        spec_sources=spec_sources,
+        spec_writers=spec_writers,
     )
 
 

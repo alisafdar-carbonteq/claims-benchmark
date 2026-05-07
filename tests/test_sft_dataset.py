@@ -5,14 +5,18 @@ from pathlib import Path
 from typing import Any
 
 import orjson
+import pytest
 
-from claimbench_data.infra.services.generic_sft_dataset_builder import (
-    build_generic_sft_dataset,
+from claimbench_data.domain.sft_dataset_rules import (
     deterministic_split_ids,
-    _hub_image_columns,
-    _hub_upload_row,
     unwrap_ai_response_claim_payload,
 )
+from claimbench_data.infra.services.data_application_factory import default_data_application
+from claimbench_data.infra.services.data_services_adapter import (
+    _hub_image_columns,
+    _hub_upload_row,
+)
+from claimbench_data.infra.services import data_services_adapter
 from claimbench_core.utils.jsonl import read_jsonl
 
 
@@ -43,7 +47,10 @@ def test_deterministic_split_ids_is_stable_and_disjoint() -> None:
     assert train_a | validation_a == set(ids)
 
 
-def test_build_generic_sft_dataset_writes_generic_rows_and_manifest(tmp_path: Path) -> None:
+def test_build_generic_sft_dataset_writes_generic_rows_and_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     csv_path = raw_dir / "CMS1500_documents.csv"
@@ -64,13 +71,13 @@ def test_build_generic_sft_dataset_writes_generic_rows_and_manifest(tmp_path: Pa
         image_path.write_bytes(b"png")
         return [image_path]
 
-    result = build_generic_sft_dataset(
-        csv_path=csv_path,
-        output_root=tmp_path / "sft",
+    monkeypatch.setattr(data_services_adapter, "render_pdf_to_pngs", fake_renderer)
+    result = default_data_application().build_sft_dataset(
+        raw_root=raw_dir,
+        output=tmp_path / "sft",
         render_dpi=300,
         validation_ratio=0.25,
         seed=3407,
-        renderer=fake_renderer,
     )
 
     assert result.total_rows == 4

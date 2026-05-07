@@ -8,21 +8,17 @@ import orjson
 
 from claimbench_data.infra.services import dataset_normalizer_adapter
 from claimbench_data.domain.claim_canonicalization import canonicalize_claim_payload
+from claimbench_data.domain.sft_dataset_rules import deterministic_split_ids
 from claimbench_data.application.ports.data_port import (
     ClaimCanonicalizer,
     DatasetPublisher,
     DatasetWriter,
     DocumentRenderer,
-    GroundTruthExtractor,
     RawDatasetLocator,
     RawDatasetReader,
     SplitStrategy,
 )
-from claimbench_data.infra.services.generic_sft_dataset_builder import (
-    deterministic_split_ids,
-    iter_raw_sft_claim_rows,
-    push_sft_datasets_to_hub,
-)
+from claimbench_data.infra.services.pymupdf_document_renderer_adapter import render_pdf_to_pngs
 
 
 class LocalRawDatasetLocator(RawDatasetLocator):
@@ -47,12 +43,8 @@ class NormalizedBenchmarkDatasetReader(RawDatasetReader):
             rendered_root=rendered_root,
             render_dpi=render_dpi,
             overwrite_rendered=overwrite_rendered,
+            renderer=dataset_normalizer_adapter.render_pdf_to_pngs,
         )
-
-
-class GenericSftGroundTruthExtractor(GroundTruthExtractor):
-    def iter_claim_rows(self, source: Path | str) -> Iterable[Any]:
-        return iter_raw_sft_claim_rows(source)
 
 
 class ClaimSchemaCanonicalizer(ClaimCanonicalizer):
@@ -69,7 +61,7 @@ class PdfDocumentRenderer(DocumentRenderer):
         dpi: int,
         overwrite: bool = False,
     ) -> list[Path]:
-        return dataset_normalizer_adapter.render_pdf_to_pngs(
+        return render_pdf_to_pngs(
             pdf_path,
             output_dir,
             dpi=dpi,
@@ -78,15 +70,17 @@ class PdfDocumentRenderer(DocumentRenderer):
 
 
 class DeterministicSplitStrategy(SplitStrategy):
-    def __init__(self, *, validation_ratio: float, seed: int) -> None:
-        self.validation_ratio = validation_ratio
-        self.seed = seed
-
-    def split(self, ids: Iterable[str]) -> tuple[set[str], set[str]]:
+    def split(
+        self,
+        ids: Iterable[str],
+        *,
+        validation_ratio: float,
+        seed: int,
+    ) -> tuple[set[str], set[str]]:
         return deterministic_split_ids(
             ids,
-            validation_ratio=self.validation_ratio,
-            seed=self.seed,
+            validation_ratio=validation_ratio,
+            seed=seed,
         )
 
 
@@ -100,6 +94,11 @@ class LocalJsonlDatasetWriter(DatasetWriter):
                 file.write(orjson.dumps(row, option=orjson.OPT_APPEND_NEWLINE))
                 row_count += 1
         return row_count
+
+    def write_json(self, path: Path | str, value: dict[str, Any]) -> None:
+        output = Path(path)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(orjson.dumps(value, option=orjson.OPT_INDENT_2))
 
 
 class HuggingFaceDatasetPublisher(DatasetPublisher):
@@ -119,3 +118,97 @@ class HuggingFaceDatasetPublisher(DatasetPublisher):
             private=private,
             max_shard_size=max_shard_size,
         )
+
+
+def push_sft_datasets_to_hub(
+    *,
+    output_root: Path | str,
+    repo_id: str | None,
+    private: bool = True,
+    max_shard_size: str = "100MB",
+) -> dict[str, str]:
+    try:
+        from datasets import Dataset, DatasetDict, Image
+    except ImportError as exc:
+        raise RuntimeError(
+            "Install `datasets` to push SFT datasets to Hugging Face Hub."
+        ) from exc
+
+    output = Path(output_root)
+    pushed: dict[str, str] = {}
+    if not repo_id:
+        return pushed
+
+    rows_by_split = _jsonl_rows_by_split(output)
+    max_images = _max_image_count(rows_by_split.values())
+    image_columns = _hub_image_columns(max_images)
+    dataset = DatasetDict()
+    for split, rows in rows_by_split.items():
+        split_dataset = Dataset.from_list([_hub_upload_row(row, image_columns) for row in rows])
+        for column in image_columns:
+            split_dataset = split_dataset.cast_column(column, Image())
+        dataset[split] = split_dataset
+    dataset.push_to_hub(repo_id, private=private, max_shard_size=max_shard_size)
+    pushed["generic"] = repo_id
+    return pushed
+
+
+def _jsonl_rows_by_split(directory: Path) -> dict[str, list[dict[str, Any]]]:
+    from claimbench_core.utils.jsonl import read_jsonl
+
+    return {
+        "train": list(read_jsonl(directory / "train.jsonl")),
+        "validation": list(read_jsonl(directory / "validation.jsonl")),
+    }
+
+
+def _max_image_count(split_rows: Iterable[list[dict[str, Any]]]) -> int:
+    return max(
+        (len(row.get("images") or []) for rows in split_rows for row in rows),
+        default=0,
+    )
+
+
+def _hub_image_columns(max_images: int) -> list[str]:
+    return [f"image_{index:03d}" for index in range(1, max_images + 1)]
+
+
+def _hub_upload_row(row: dict[str, Any], image_columns: list[str]) -> dict[str, Any]:
+    image_values = list(row.get("images") or [])
+    image_refs = image_columns[: len(image_values)]
+    hub_row = dict(row)
+    hub_row["image_count"] = len(image_values)
+    hub_row["images"] = image_refs
+    hub_row["messages"] = _replace_message_image_values(row.get("messages"), image_refs)
+    for column, image_value in zip(image_columns, image_values, strict=False):
+        hub_row[column] = image_value
+    for column in image_columns[len(image_values) :]:
+        hub_row[column] = None
+    return hub_row
+
+
+def _replace_message_image_values(messages: Any, image_refs: list[str]) -> Any:
+    if not isinstance(messages, list):
+        return messages
+
+    next_image = 0
+    rewritten_messages = []
+    for message in messages:
+        if not isinstance(message, dict):
+            rewritten_messages.append(message)
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            rewritten_messages.append(message)
+            continue
+
+        rewritten_content = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "image":
+                image_ref = image_refs[next_image] if next_image < len(image_refs) else None
+                rewritten_content.append({**part, "image": image_ref})
+                next_image += 1
+            else:
+                rewritten_content.append(part)
+        rewritten_messages.append({**message, "content": rewritten_content})
+    return rewritten_messages
