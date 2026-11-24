@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, constr
 
 
 JsonNumber = Annotated[int | float, WithJsonSchema({"type": "number"})]
+MAX_MODIFIERS_PER_SERVICE = 4
+MAX_SERVICES_PER_PATIENT = 64
 
 
 class PatientService(BaseModel):
@@ -23,6 +25,7 @@ class PatientService(BaseModel):
     )
     modifiers: list[constr(min_length=2, max_length=2)] | None = Field(
         default=None,
+        max_length=MAX_MODIFIERS_PER_SERVICE,
         description=(
             "The Procedure modifier that further qualifies the service provided. "
             "Modifiers appear in 4 boxes after the CPT/HCPCS code and there can be "
@@ -68,6 +71,8 @@ class Patient(BaseModel):
         description="The gender of the patient.",
     )
     services: list[PatientService] = Field(
+        min_length=1,
+        max_length=MAX_SERVICES_PER_PATIENT,
         description="The services provided to the patient.",
     )
 
@@ -79,7 +84,7 @@ class Claim(BaseModel):
     facility: str | None = Field(default=None, description="The name of the facility.")
     invoiceNumber: str | None = Field(default=None, description="The invoice number.")
     taxId: str | None = Field(default=None, description="The tax ID of the patient.")
-    patients: list[Patient] = Field(description="The patients in the claim.")
+    patients: list[Patient] = Field(min_length=1, description="The patients in the claim.")
 
 
 def claim_json_schema() -> dict:

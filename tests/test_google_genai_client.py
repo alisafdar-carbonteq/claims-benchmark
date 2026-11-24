@@ -3,6 +3,7 @@ from __future__ import annotations
 from claimbench.adapters.inference.google_genai_client import (
     _build_config,
     _enum_or_string,
+    _google_claim_schema,
     _usage_to_dict,
 )
 from claimbench.config.settings import Settings
@@ -82,3 +83,10 @@ def test_google_genai_enum_helper_falls_back_to_string() -> None:
         member_name="high",
         fallback="HIGH",
     ) == "HIGH"
+
+
+def test_google_claim_schema_strips_max_items_for_gemini() -> None:
+    schema = _google_claim_schema()
+
+    assert "maxItems" not in str(schema)
+    assert schema["properties"]["patients"]["minItems"] == 1

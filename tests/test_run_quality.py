@@ -8,6 +8,9 @@ import pandas as pd
 from claimbench.use_cases.run_quality import evaluate_prediction_file
 
 
+VALID_PATIENTS = [{"services": [{"charge": 100}]}]
+
+
 def test_run_quality_writes_null_field_metrics_csv(tmp_path: Path) -> None:
     dataset_path = tmp_path / "dataset.jsonl"
     predictions_path = tmp_path / "predictions.jsonl"
@@ -23,7 +26,7 @@ def test_run_quality_writes_null_field_metrics_csv(tmp_path: Path) -> None:
                 "ground_truth": {
                     "vendor": "Vendor",
                     "facility": None,
-                    "patients": [],
+                    "patients": VALID_PATIENTS,
                 },
             }
         ],
@@ -38,7 +41,7 @@ def test_run_quality_writes_null_field_metrics_csv(tmp_path: Path) -> None:
                 "parsed_json": {
                     "vendor": "Vendor",
                     "facility": "Random Facility",
-                    "patients": [],
+                    "patients": VALID_PATIENTS,
                 },
             }
         ],
@@ -127,7 +130,7 @@ def test_run_quality_scores_predictions_recovered_from_trailing_fence(tmp_path: 
                 "category": "cms-1500",
                 "ground_truth": {
                     "vendor": "Vendor",
-                    "patients": [],
+                    "patients": VALID_PATIENTS,
                 },
             }
         ],
@@ -139,7 +142,7 @@ def test_run_quality_scores_predictions_recovered_from_trailing_fence(tmp_path: 
                 "sample_id": "doc1",
                 "json_valid": False,
                 "schema_valid": False,
-                "raw_text": '{"vendor":"Vendor","patients":[]}\n```',
+                "raw_text": '{"vendor":"Vendor","patients":[{"services":[{"charge":100}]}]}\n```',
                 "parsed_json": None,
             }
         ],
@@ -156,7 +159,7 @@ def test_run_quality_scores_predictions_recovered_from_trailing_fence(tmp_path: 
     assert row["json_valid"] is False
     assert row["schema_valid"] is True
     assert row["json_cleanup_applied"] is True
-    assert row["tp"] == 1
+    assert row["tp"] == 2
     parsed_predictions = orjson.loads((output_dir / "parsed_predictions.json").read_bytes())
     parsed_row = parsed_predictions["predictions"][0]
     assert parsed_row["json_valid"] is False
@@ -180,7 +183,7 @@ def test_run_quality_preserves_prediction_latency_fields(tmp_path: Path) -> None
                 "prompt_category": "cms-1500",
                 "ground_truth": {
                     "vendor": "Vendor",
-                    "patients": [],
+                    "patients": VALID_PATIENTS,
                 },
             }
         ],
@@ -195,7 +198,7 @@ def test_run_quality_preserves_prediction_latency_fields(tmp_path: Path) -> None
                 "schema_valid": True,
                 "parsed_json": {
                     "vendor": "Vendor",
-                    "patients": [],
+                    "patients": VALID_PATIENTS,
                 },
                 "usage": {
                     "prompt_tokens": 10,

@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     render_dpi: int = 200
     request_timeout_seconds: float = 180.0
+    benchmark_concurrency: int = 3
+    vllm_metrics_sample_interval_seconds: float = 0.5
 
     use_vllm_json_guardrail: bool = False
     multimodal_content_order: str = "text_first"

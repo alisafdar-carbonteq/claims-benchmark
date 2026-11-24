@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import time
 import uuid
 from pathlib import Path
@@ -108,7 +109,7 @@ def _build_config(settings: Settings) -> Any:
         "temperature": settings.temperature,
         "max_output_tokens": settings.max_tokens,
         "response_mime_type": "application/json",
-        "response_json_schema": claim_json_schema(),
+        "response_json_schema": _google_claim_schema(),
     }
 
     thinking_config = _thinking_config(settings, types)
@@ -131,6 +132,24 @@ def _build_config(settings: Settings) -> Any:
         schema = config_kwargs.pop("response_json_schema")
         config_kwargs["response_schema"] = schema
         return types.GenerateContentConfig(**config_kwargs)
+
+
+def _google_claim_schema() -> dict[str, Any]:
+    schema = claim_json_schema()
+    normalized = deepcopy(schema)
+    _strip_schema_key(normalized, "maxItems")
+    return normalized
+
+
+def _strip_schema_key(value: Any, key: str) -> None:
+    if isinstance(value, dict):
+        value.pop(key, None)
+        for child in value.values():
+            _strip_schema_key(child, key)
+        return
+    if isinstance(value, list):
+        for child in value:
+            _strip_schema_key(child, key)
 
 
 def _thinking_config(settings: Settings, types_module: Any) -> Any | None:

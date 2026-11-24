@@ -47,7 +47,13 @@ def test_build_fch_cms1500_sft_dataset_writes_model_formats(tmp_path: Path) -> N
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     csv_path = raw_dir / "CMS1500_documents.csv"
-    claim = {"vendor": "V", "facility": None, "invoiceNumber": None, "taxId": None, "patients": []}
+    claim = {
+        "vendor": "V",
+        "facility": None,
+        "invoiceNumber": None,
+        "taxId": None,
+        "patients": [{"services": [{"charge": 100}]}],
+    }
     _write_fch_csv(csv_path, [("doc-a", claim), ("doc-b", claim), ("doc-c", claim), ("doc-d", claim)])
     for pdf_claim_id in ("doc-a", "doc-b", "doc-c", "doc-d"):
         (raw_dir / f"{pdf_claim_id}.pdf").write_bytes(b"fake")

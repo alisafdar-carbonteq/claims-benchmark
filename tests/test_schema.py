@@ -14,14 +14,33 @@ def test_claim_schema_accepts_minimal_claim() -> None:
 
 
 def test_claim_schema_ignores_extra_fields_like_plain_zod_object() -> None:
-    claim = Claim.model_validate({"unknown": "field", "patients": []})
+    claim = Claim.model_validate({"unknown": "field", "patients": [{"services": [{"charge": 100}]}]})
 
     assert claim.model_dump(mode="json") == {
         "vendor": None,
         "facility": None,
         "invoiceNumber": None,
         "taxId": None,
-        "patients": [],
+        "patients": [
+            {
+                "firstName": None,
+                "lastName": None,
+                "middleName": None,
+                "hospitalAdmitDate": None,
+                "hospitalReleaseDate": None,
+                "dob": None,
+                "physician": None,
+                "gender": None,
+                "services": [
+                    {
+                        "dos": None,
+                        "cptCode": None,
+                        "modifiers": None,
+                        "charge": 100,
+                    }
+                ],
+            }
+        ],
     }
 
 
@@ -41,6 +60,41 @@ def test_claim_schema_rejects_invalid_cpt_required_fields_and_empty_strings() ->
     with pytest.raises(ValidationError):
         Claim.model_validate({"patients": [{"firstName": "Jane"}]})
 
+    with pytest.raises(ValidationError):
+        Claim.model_validate({"patients": []})
+
+
+def test_claim_schema_caps_unbounded_arrays() -> None:
+    with pytest.raises(ValidationError):
+        Claim.model_validate(
+            {
+                "patients": [
+                    {
+                        "services": [
+                            {
+                                "charge": 100,
+                                "modifiers": ["LT", "RT", "25", "59", "XS"],
+                            }
+                        ]
+                    }
+                ]
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        Claim.model_validate(
+            {
+                "patients": [
+                    {
+                        "services": [
+                            {"charge": service_index}
+                            for service_index in range(65)
+                        ]
+                    }
+                ]
+            }
+        )
+
 
 def test_claim_json_schema_is_available() -> None:
     schema = claim_json_schema()
@@ -48,3 +102,10 @@ def test_claim_json_schema_is_available() -> None:
     assert schema["title"] == "Claim"
     assert "patients" in schema["properties"]
     assert "patients" in schema["required"]
+    assert schema["properties"]["patients"]["minItems"] == 1
+    assert "maxItems" not in schema["properties"]["patients"]
+    assert schema["$defs"]["Patient"]["properties"]["services"]["maxItems"] == 64
+    assert (
+        schema["$defs"]["PatientService"]["properties"]["modifiers"]["anyOf"][0]["maxItems"]
+        == 4
+    )

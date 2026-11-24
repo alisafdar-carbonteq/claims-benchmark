@@ -68,6 +68,13 @@ def test_google_genai_latency_summary_omits_empty_server_metrics() -> None:
     assert "server_e2e_latency_s" not in summary
 
 
+def test_concurrent_benchmark_settings_defaults() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.benchmark_concurrency == 3
+    assert settings.vllm_metrics_sample_interval_seconds == 0.5
+
+
 def test_vllm_latency_summary_keeps_server_metrics() -> None:
     summary = _latency_summary(
         "openai_vllm",

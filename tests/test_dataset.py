@@ -216,7 +216,9 @@ def _write_csv(path: Path, rows: list[tuple[str, str]]) -> None:
             writer.writerow(
                 {
                     "pdfClaimId": pdf_claim_id,
-                    "aiResponse": orjson.dumps({"patients": []}).decode("utf-8"),
+                    "aiResponse": orjson.dumps(
+                        {"patients": [{"services": [{"charge": 100}]}]}
+                    ).decode("utf-8"),
                     "documentClass": document_class,
                 }
             )
