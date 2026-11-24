@@ -31,7 +31,6 @@ HF_TOKEN="$HF_TOKEN" \
 uv run python scripts/build_sft_dataset.py \
   --overwrite-rendered \
   --push-to-hub \
-  --public \
   --max-shard-size 100MB \
   --gemma-repo-id "$HF_NAMESPACE/fch-cms1500-gemma4-e4b-it-sft" \
   --qianfan-repo-id "$HF_NAMESPACE/fch-cms1500-qianfan-ocr-sft"
@@ -45,7 +44,6 @@ HF_TOKEN="$HF_TOKEN" \
 uv run python scripts/build_sft_dataset.py \
   --skip-build \
   --push-to-hub \
-  --public \
   --max-shard-size 100MB \
   --gemma-repo-id "$HF_NAMESPACE/fch-cms1500-gemma4-e4b-it-sft" \
   --qianfan-repo-id "$HF_NAMESPACE/fch-cms1500-qianfan-ocr-sft"
@@ -56,8 +54,8 @@ This writes:
 - `data/sft/fch-cms1500/gemma/{train,validation}.jsonl`
 - `data/sft/fch-cms1500/qianfan/{train,validation}.jsonl`
 
-It uploads public Gemma and Qianfan Hugging Face datasets. Omit `--public`
-only if you intentionally want private datasets.
+It uploads private Gemma and Qianfan Hugging Face datasets. Keep them private:
+they contain rendered client claim pages, so never pass `--public`.
 
 Verify the generated SFT split locally:
 
@@ -70,8 +68,8 @@ print(len(train), len(validation), validation[0]["sample_id"], validation[0]["sp
 PY
 ```
 
-After upload finishes, verify that the public Hub datasets load and decode
-their embedded images:
+After upload finishes, verify that the Hub datasets load and decode their
+embedded images:
 
 ```bash
 HF_TOKEN="$HF_TOKEN" uv run python - <<'PY'
@@ -89,8 +87,7 @@ for repo in [
 PY
 ```
 
-If either dataset repo already existed as private, explicitly make it public
-after the upload:
+Check that both dataset repos are private:
 
 ```bash
 HF_TOKEN="$HF_TOKEN" uv run python - <<'PY'
@@ -98,21 +95,20 @@ import os
 from huggingface_hub import HfApi
 
 api = HfApi(token=os.environ["HF_TOKEN"])
-for repo_type, repo_id in [
-    ("dataset", f"{os.environ['HF_NAMESPACE']}/fch-cms1500-gemma4-e4b-it-sft"),
-    ("dataset", f"{os.environ['HF_NAMESPACE']}/fch-cms1500-qianfan-ocr-sft"),
+for repo_id in [
+    f"{os.environ['HF_NAMESPACE']}/fch-cms1500-gemma4-e4b-it-sft",
+    f"{os.environ['HF_NAMESPACE']}/fch-cms1500-qianfan-ocr-sft",
 ]:
-    api.update_repo_settings(repo_id=repo_id, repo_type=repo_type, private=False)
-    info = api.repo_info(repo_id=repo_id, repo_type=repo_type)
-    print(repo_type, repo_id, "private=", info.private)
+    info = api.repo_info(repo_id=repo_id, repo_type="dataset")
+    print("dataset", repo_id, "private=", info.private)
 PY
 ```
 
 Expected visibility output:
 
 ```text
-dataset <namespace>/fch-cms1500-gemma4-e4b-it-sft private= False
-dataset <namespace>/fch-cms1500-qianfan-ocr-sft private= False
+dataset <namespace>/fch-cms1500-gemma4-e4b-it-sft private= True
+dataset <namespace>/fch-cms1500-qianfan-ocr-sft private= True
 ```
 
 Optional baseline before SFT, using the existing benchmark samples:
